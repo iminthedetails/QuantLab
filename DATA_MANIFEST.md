@@ -10,7 +10,9 @@ Execute na raiz do projeto com a `.venv` de Python 3.13 configurada na F01.2.
 
 A ingestão cobre os arquivos mensais Spot 1D de BTCUSDT e ETHUSDT de agosto de 2017 a dezembro de 2024. O comando valida o SHA-256 publicado antes de armazenar cada ZIP em `data/binance-vision/raw/` e reutiliza o arquivo local quando seu hash continua válido. Os CSVs consolidados em `normalized/` usam timestamps ISO 8601 UTC e preservam o campo que a Binance designa como ignorado. Lacunas, duplicatas ou candles inválidos interrompem a publicação do manifesto.
 
-O [manifesto gerado](data/binance-vision/manifest.json) registra URLs, datas UTC, hashes, contagens, esquema e versão do parser. O 160º retorno comum usa o fechamento do candle de 2018-01-24, conhecido na virada UTC. A abertura de **2018-01-25 UTC** é o primeiro início comum elegível do IS com os 160 retornos já completos.
+A F01.3 validou 178 ZIPs e 2.694 candles por par, de 2017-08-17 a 2024-12-31, sem lacunas, duplicatas ou violações de esquema e OHLCV. Os SHA-256 dos ZIPs e CSVs foram conferidos. O 160º retorno comum usa o fechamento do candle de 2018-01-24, conhecido na virada UTC. A abertura de **2018-01-25 UTC** é o primeiro início comum elegível do IS.
+
+O [manifesto versionado](binance-vision-manifest.json) é uma cópia do manifesto local da F01.3. Registra URLs, datas UTC, hashes, contagens, esquema e versão do parser. Os caminhos do JSON são relativos a `data/binance-vision/`, diretório ignorado pelo Git. Desde a F02.4B, a validação de ambos os símbolos precede a publicação dos CSVs e o manifesto local é substituído por último.
 
 ## Verificação preliminar F01.1
 
@@ -25,8 +27,6 @@ Verificações realizadas em 13 de dezembro de 2026 para klines Spot de 1 dia UT
 | --- | --- | --- |
 | BTCUSDT | [2017-08](https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2017-08.zip) | `c92970f74893163b848f117a37fa5e7110ee1d800c0d9ada949940fccccfdd2f` |
 | ETHUSDT | [2017-08](https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2017-08.zip) | `cdde9e90a40ce640cd5383b46d7ff5593c1b850248cba79def82b3e98607e8f6` |
-
-- Com o primeiro candle comum em 2017-08-17 e supondo continuidade, o 160º retorno estará disponível após o fechamento do candle de 2018-01-24. A primeira abertura compatível com esse sinal é 2018-01-25 UTC. O início efetivo do IS depende da validação da série comum.
 
 ## Formato, licença e taxas
 
@@ -43,8 +43,8 @@ Verificações realizadas em 13 de dezembro de 2026 para klines Spot de 1 dia UT
 
 ## Pendências
 
-- F01 deve confirmar continuidade diária, aquecimento de 160 retornos, data efetiva de início do IS, tratamento explícito de lacunas, ausência de duplicatas, esquema, unidades, invariantes OHLCV e hashes dos originais e transformados. O manifesto de conteúdo do holdout e o registro de acessos ficam com o custodiante ou processo isolado, conforme o protocolo.
-- F02 deve rever a taxa taker VIP 0 vigente e as condições por par, além de verificar compatibilidade e semântica do VectorBT aberto com fixtures independentes.
+- O manifesto de conteúdo do holdout e o registro de acessos ficam com o custodiante ou processo isolado, conforme o protocolo.
+- A taxa taker VIP 0 vigente e as condições efetivas por par ainda precisam de confirmação. As fixtures independentes da F02.1 à F02.4A já validaram a contabilidade, a banda e a execução no VectorBT 1.2.2, incluindo atraso e liquidação final. Precisão, mínimos e arredondamento de negociação por par e critérios operacionais restantes do pré-registro seguem pendentes.
 
 ## Ambiente histórico da F01.1
 

@@ -172,8 +172,8 @@ def ingest(root: Path) -> None:
 
     root.mkdir(parents=True, exist_ok=True)
     normalized = root / "normalized"
-    normalized.mkdir(exist_ok=True)
     symbols: dict[str, object] = {}
+    outputs: list[tuple[Path, Path]] = []
     with (
         TemporaryDirectory(dir=root) as temporary,
         ThreadPoolExecutor(max_workers=4) as pool,
@@ -216,7 +216,7 @@ def ingest(root: Path) -> None:
                     )
             digest = sha256(staged_csv.read_bytes())
             output = normalized / f"{symbol}-{digest}.csv"
-            staged_csv.replace(output)
+            outputs.append((staged_csv, output))
             symbols[symbol] = {
                 "archives": archives,
                 "normalized_path": output.relative_to(root).as_posix(),
@@ -245,6 +245,9 @@ def ingest(root: Path) -> None:
         staged_manifest.write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )
+        normalized.mkdir(exist_ok=True)
+        for staged_csv, output in outputs:
+            staged_csv.replace(output)
         staged_manifest.replace(root / "manifest.json")
 
 

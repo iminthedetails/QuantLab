@@ -20,6 +20,42 @@ def make_zip(path: Path, *lines: str) -> Path:
     return path
 
 
+def test_second_symbol_failure_preserves_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    previous = normalized / "previous.csv"
+    previous.write_bytes(b"previous data")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b'{"previous": true}')
+    monkeypatch.setattr(ingest, "STOP", date(2017, 9, 1))
+    parsed: list[str] = []
+
+    def local_zip(url: str, raw_dir: Path) -> tuple[Path, str, bool]:
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        path = raw_dir / url.rsplit("/", 1)[-1]
+        path.write_bytes(b"fixture")
+        return path, ingest.sha256(b"fixture"), True
+
+    def parse_fixture(path: Path, start: date, stop: date) -> list[list[str]]:
+        assert (start, stop) == (FIRST, date(2017, 9, 1))
+        parsed.append(path.parent.name)
+        if path.parent.name == "ETHUSDT":
+            raise ValueError("CSV inválido")
+        return [FIRST_ROW.split(",")]
+
+    monkeypatch.setattr(ingest, "verified_zip", local_zip)
+    monkeypatch.setattr(ingest, "parse_month", parse_fixture)
+    with pytest.raises(ValueError, match="CSV inválido"):
+        ingest.ingest(tmp_path)
+
+    assert parsed == ["BTCUSDT", "ETHUSDT"]
+    assert list(normalized.iterdir()) == [previous]
+    assert previous.read_bytes() == b"previous data"
+    assert manifest.read_bytes() == b'{"previous": true}'
+
+
 def test_normalizes_utc_without_changing_prices(tmp_path: Path) -> None:
     path = make_zip(tmp_path / "sample.zip", FIRST_ROW, SECOND_ROW)
     rows = ingest.parse_month(path, FIRST, STOP)
