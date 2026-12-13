@@ -77,6 +77,7 @@ def execute_targets(
     initial_cash: float,
     stress: bool = False,
     delay: int = 1,
+    apply_band: bool = True,
 ) -> tuple[vbt.Portfolio, Matrix, Matrix]:
     """Retorna carteira, pesos efetivos e alvos aprovados por fechamento.
 
@@ -90,6 +91,8 @@ def execute_targets(
     Só a quantidade é calculada na abertura. Uma saída após compra pendente
     também entra na fila. Alvos já satisfeitos não geram operação. Decisões
     além da última abertura ficam registradas, sem execução.
+    H1 fornece apenas mudanças de direção e desativa a banda, inclusive
+    quando uma saída anterior ainda aguarda execução.
     """
     if isinstance(delay, bool) or not isinstance(delay, int) or delay not in (1, 2):
         raise ValueError("delay deve ser 1 ou 2")
@@ -171,7 +174,11 @@ def execute_targets(
         pending_buy = delay == 2 and day > 0 and decisions[day - 1, col] > 0
         if target == 0 and position == 0 and not pending_buy:
             return
-        if target == 0 or abs(Decimal(str(target)) - Decimal(str(weight))) >= BAND:
+        if (
+            not apply_band
+            or target == 0
+            or abs(Decimal(str(target)) - Decimal(str(weight))) >= BAND
+        ):
             decisions[day, col] = target
 
     try:
