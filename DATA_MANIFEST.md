@@ -1,4 +1,18 @@
-# Manifesto preliminar da F01.1
+# Manifesto de dados
+
+## Ingestão F01.3
+
+Execute na raiz do projeto com a `.venv` de Python 3.13 configurada na F01.2.
+
+```powershell
+.\.venv\Scripts\python.exe src/quantlab/ingest.py
+```
+
+A ingestão cobre os arquivos mensais Spot 1D de BTCUSDT e ETHUSDT de agosto de 2017 a dezembro de 2024. O comando valida o SHA-256 publicado antes de armazenar cada ZIP em `data/binance-vision/raw/` e reutiliza o arquivo local quando seu hash continua válido. Os CSVs consolidados em `normalized/` usam timestamps ISO 8601 UTC e preservam o campo que a Binance designa como ignorado. Lacunas, duplicatas ou candles inválidos interrompem a publicação do manifesto.
+
+O [manifesto gerado](data/binance-vision/manifest.json) registra URLs, datas UTC, hashes, contagens, esquema e versão do parser. O 160º retorno comum usa o fechamento do candle de 2018-01-24, conhecido na virada UTC. A abertura de **2018-01-25 UTC** é o primeiro início comum elegível do IS com os 160 retornos já completos.
+
+## Verificação preliminar F01.1
 
 Verificações realizadas em 13 de dezembro de 2026 para klines Spot de 1 dia UTC de BTCUSDT e ETHUSDT.
 
@@ -32,12 +46,11 @@ Verificações realizadas em 13 de dezembro de 2026 para klines Spot de 1 dia UT
 - F01 deve confirmar continuidade diária, aquecimento de 160 retornos, data efetiva de início do IS, tratamento explícito de lacunas, ausência de duplicatas, esquema, unidades, invariantes OHLCV e hashes dos originais e transformados. O manifesto de conteúdo do holdout e o registro de acessos ficam com o custodiante ou processo isolado, conforme o protocolo.
 - F02 deve rever a taxa taker VIP 0 vigente e as condições por par, além de verificar compatibilidade e semântica do VectorBT aberto com fixtures independentes.
 
-## Ambiente validado
+## Ambiente histórico da F01.1
 
-Windows x64, CPython 3.15.2, Git 2.56.1.windows.1 e pip 26.2.2. O arquivo `requirements-dev.txt` fixa os wheels de desenvolvimento e suas dependências transitivas por versão e SHA-256 para essa plataforma. As licenças foram conferidas nos metadados dos wheels. [pytest no PyPI](https://pypi.org/project/pytest/9.2.0/) · [Ruff no PyPI](https://pypi.org/project/ruff/0.17.7/) · [mypy no PyPI](https://pypi.org/project/mypy/2.4.1/)
+Windows x64, CPython 3.15.2, Git 2.56.1.windows.1 e pip 26.2.2. A F01.2 migrou para CPython 3.13 e atualizou `requirements-dev.txt` com versões e hashes dos wheels dessa plataforma, incluindo VectorBT. [pytest no PyPI](https://pypi.org/project/pytest/9.2.0/) · [Ruff no PyPI](https://pypi.org/project/ruff/0.17.7/) · [mypy no PyPI](https://pypi.org/project/mypy/2.4.1/)
 
 ```powershell
-python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m pytest -q
