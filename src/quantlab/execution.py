@@ -30,9 +30,11 @@ BAND = Decimal("0.05")
 ZERO_TOL = 1e-12
 
 
-def _cost_rates(stress: bool) -> tuple[float, float]:
+def _cost_rates(stress: bool, *, cost_free: bool = False) -> tuple[float, float]:
     if not isinstance(stress, bool):
         raise TypeError("stress deve ser booleano")
+    if cost_free:
+        return (0.0, 0.0)
     return (0.002, 0.001) if stress else (0.001, 0.0005)
 
 
@@ -45,13 +47,15 @@ def _equity(cash: float, position: float, price: float) -> float:
     return value
 
 
-def final_liquidation_value(portfolio: vbt.Portfolio, *, stress: bool) -> Matrix:
+def final_liquidation_value(
+    portfolio: vbt.Portfolio, *, stress: bool, cost_free: bool = False
+) -> Matrix:
     """Caixa por sleeve após venda hipotética no último fechamento.
 
     Use o mesmo cenário de custos da execução. A venda aplica slippage adverso e
     taxa sobre o valor vendido. Não altera a carteira nem executa alvos pendentes.
     """
-    fee, slippage = _cost_rates(stress)
+    fee, slippage = _cost_rates(stress, cost_free=cost_free)
     cash = np.asarray(portfolio.cash(), dtype=float)[-1].reshape(-1)
     units = np.asarray(portfolio.assets(), dtype=float)[-1].reshape(-1)
     prices = np.asarray(portfolio.close, dtype=float)[-1].reshape(-1)
@@ -76,6 +80,7 @@ def execute_targets(
     *,
     initial_cash: float,
     stress: bool = False,
+    cost_free: bool = False,
     delay: int = 1,
     apply_band: bool = True,
 ) -> tuple[vbt.Portfolio, Matrix, Matrix]:
@@ -96,7 +101,7 @@ def execute_targets(
     """
     if isinstance(delay, bool) or not isinstance(delay, int) or delay not in (1, 2):
         raise ValueError("delay deve ser 1 ou 2")
-    fee, slippage = _cost_rates(stress)
+    fee, slippage = _cost_rates(stress, cost_free=cost_free)
     for matrix in (opens, closes, targets):
         if not isinstance(matrix, np.ndarray) or matrix.dtype.kind not in "iuf":
             raise ValueError("Esperadas matrizes numéricas reais")

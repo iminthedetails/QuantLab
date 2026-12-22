@@ -73,6 +73,7 @@ def execute_hypothesis(
     capital: float = 10_000,
     delay: int = 1,
     stress: bool = False,
+    cost_free: bool = False,
 ) -> tuple[vbt.Portfolio, Matrix, Matrix]:
     """Executa uma configuração. A avaliação começa na linha WARMUP_DAYS."""
     return execute_targets(
@@ -82,5 +83,6 @@ def execute_hypothesis(
         initial_cash=capital / 2,
         delay=delay,
         stress=stress,
+        cost_free=cost_free,
         apply_band=config.volatility_target is not None,
     )

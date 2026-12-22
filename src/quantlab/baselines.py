@@ -49,6 +49,7 @@ def execute_baseline(
     capital: float = 10_000,
     delay: int = 1,
     stress: bool = False,
+    cost_free: bool = False,
 ) -> vbt.Portfolio:
     """first_day é a primeira abertura UTC após 161 linhas de aquecimento.
 
@@ -85,7 +86,7 @@ def execute_baseline(
         raise ValueError("Capital inválido")
     if isinstance(delay, bool) or not isinstance(delay, int) or delay not in (1, 2):
         raise ValueError("Atraso inválido")
-    fee, slip = _cost_rates(stress)
+    fee, slip = _cost_rates(stress, cost_free=cost_free)
     buy, sell = (1 + slip) * (1 + fee), (1 - slip) * (1 - fee)
     first = WARMUP_DAYS + delay - 1
     count = opens.shape[1]
