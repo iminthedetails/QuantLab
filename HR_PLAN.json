@@ -1,0 +1,419 @@
+{
+  "version": "F03.7",
+  "experiment": "EXP-001",
+  "block": "HR",
+  "window": [
+    "2025-01-01",
+    "2026-11-30"
+  ],
+  "assets": [
+    "BTCUSDT",
+    "ETHUSDT"
+  ],
+  "warmup": 161,
+  "initial_cash": 10000,
+  "is_val": {
+    "commit": "aa8e794559e345620dd02a298d38b88e3ba92fe2",
+    "hashes": {
+      "is-val.json": "54f6b261169242c6c244c47528cde79e5d923d37145d54895f2ba7d0f729f6d3",
+      "is-val.csv": "de78fcdf9b17f0177ef46d825579e5591f6549d252f1535aa223ba2472cd0233",
+      "is-val-regimes.csv": "56f2a915207bb52b993f5d05a8051b16a72c12fcf20ca6c0f9eca8eb9db7df80"
+    },
+    "ledger_event": "7a68e8e4509a4ae49ce904b2c7aacca3",
+    "ledger_sha256": "b6c456e2b3ed184f5788888eb22da1f383fa88fbac03863f967652cb642cb54f"
+  },
+  "median_is": {
+    "BTCUSDT": 0.654511094376935,
+    "ETHUSDT": 0.8720710391745394
+  },
+  "selected": [
+    "H1_50",
+    "H2_50_0.2"
+  ],
+  "neighbors": {
+    "H1_50": [
+      "H1_30",
+      "H1_75"
+    ],
+    "H2_50_0.2": [
+      "H2_30_0.2",
+      "H2_75_0.2"
+    ]
+  },
+  "sensitivity": "H2_50_0.4",
+  "comparables": {
+    "H1_50": {
+      "basket": "passive_0.75",
+      "BTCUSDT": "passive_0.75",
+      "ETHUSDT": "passive_0.75"
+    },
+    "H2_50_0.2": {
+      "basket": "passive_0.25",
+      "BTCUSDT": "passive_0.25",
+      "ETHUSDT": "passive_0.25"
+    },
+    "H1_30": {
+      "basket": "passive_0.5",
+      "BTCUSDT": "passive_0.75",
+      "ETHUSDT": "passive_0.5"
+    },
+    "H1_75": {
+      "basket": "passive_0.75",
+      "BTCUSDT": "passive_0.75",
+      "ETHUSDT": "passive_0.75"
+    },
+    "H2_30_0.2": {
+      "basket": "passive_0.25",
+      "BTCUSDT": "passive_0.25",
+      "ETHUSDT": "passive_0.25"
+    },
+    "H2_75_0.2": {
+      "basket": "passive_0.25",
+      "BTCUSDT": "passive_0.25",
+      "ETHUSDT": "passive_0.25"
+    },
+    "H2_50_0.4": {
+      "basket": "passive_0.5",
+      "BTCUSDT": "passive_0.5",
+      "ETHUSDT": "passive_0.5"
+    }
+  },
+  "bootstrap": {
+    "blocks": [
+      20,
+      40,
+      60
+    ],
+    "replicates": 2000,
+    "seed": 20261213,
+    "percentiles": [
+      2.5,
+      97.5
+    ]
+  },
+  "trials": [
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "cash",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "hold",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "quarterly",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "passive_0.25",
+      "configuration": null,
+      "exposure": 0.25,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "passive_0.5",
+      "configuration": null,
+      "exposure": 0.5,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "passive_0.75",
+      "configuration": null,
+      "exposure": 0.75,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H1_50",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": null
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H2_50_0.2",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": 0.2
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H1_30",
+      "configuration": {
+        "lookback": 30,
+        "volatility_target": null
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H1_75",
+      "configuration": {
+        "lookback": 75,
+        "volatility_target": null
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H2_30_0.2",
+      "configuration": {
+        "lookback": 30,
+        "volatility_target": 0.2
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H2_75_0.2",
+      "configuration": {
+        "lookback": 75,
+        "volatility_target": 0.2
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "base",
+      "name": "H2_50_0.4",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": 0.4
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "cash",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "hold",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "quarterly",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "passive_0.25",
+      "configuration": null,
+      "exposure": 0.25,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "passive_0.5",
+      "configuration": null,
+      "exposure": 0.5,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "passive_0.75",
+      "configuration": null,
+      "exposure": 0.75,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "H1_50",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": null
+      },
+      "exposure": null,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "stress",
+      "name": "H2_50_0.2",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": 0.2
+      },
+      "exposure": null,
+      "fee_bps": 20,
+      "slippage_bps": 10,
+      "delay": 1
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "cash",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "hold",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "quarterly",
+      "configuration": null,
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "passive_0.25",
+      "configuration": null,
+      "exposure": 0.25,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "passive_0.5",
+      "configuration": null,
+      "exposure": 0.5,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "passive_0.75",
+      "configuration": null,
+      "exposure": 0.75,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "H1_50",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": null
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    },
+    {
+      "block": "HR",
+      "mode": "delay",
+      "name": "H2_50_0.2",
+      "configuration": {
+        "lookback": 50,
+        "volatility_target": 0.2
+      },
+      "exposure": null,
+      "fee_bps": 10,
+      "slippage_bps": 5,
+      "delay": 2
+    }
+  ]
+}

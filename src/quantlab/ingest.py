@@ -94,9 +94,12 @@ def verified_zip(url: str, raw_dir: Path) -> tuple[Path, str, bool]:
     return path, digest, False
 
 
-def parse_month(path: Path, start: date, stop: date) -> list[list[str]]:
+def parse_month(
+    path: Path, start: date, stop: date, *, microseconds: bool = False
+) -> list[list[str]]:
     rows: list[list[str]] = []
     expected = start
+    units_per_day = DAY_MS * (1000 if microseconds else 1)
     with ZipFile(path) as archive:
         members = archive.infolist()
         if (
@@ -121,12 +124,12 @@ def parse_month(path: Path, start: date, stop: date) -> list[list[str]]:
                     raise ValueError(f"{location}: campo numérico inválido") from error
                 if (
                     expected >= stop
-                    or opened != (expected - EPOCH.date()).days * DAY_MS
+                    or opened != (expected - EPOCH.date()).days * units_per_day
                 ):
                     raise ValueError(
                         f"{location}: lacuna, duplicata ou abertura fora de {expected}"
                     )
-                if closed != opened + DAY_MS - 1:
+                if closed != opened + units_per_day - 1:
                     raise ValueError(f"{location}: fechamento diário inválido")
                 if (
                     not all(
@@ -147,9 +150,10 @@ def parse_month(path: Path, start: date, stop: date) -> list[list[str]]:
                     or trades < 0
                 ):
                     raise ValueError(f"{location}: valores OHLCV inconsistentes")
-                row[0] = (EPOCH + timedelta(milliseconds=opened)).isoformat()
-                row[6] = (EPOCH + timedelta(milliseconds=closed)).isoformat(
-                    timespec="milliseconds"
+                scale = 1 if microseconds else 1000
+                row[0] = (EPOCH + timedelta(microseconds=opened * scale)).isoformat()
+                row[6] = (EPOCH + timedelta(microseconds=closed * scale)).isoformat(
+                    timespec="microseconds" if microseconds else "milliseconds"
                 )
                 rows.append(row)
                 expected += DAY

@@ -61,7 +61,7 @@ Comparar por ativo e cesto com caixa, buy-and-hold, 50/50 estático, 50/50 trime
 
 Selecionar no VAL uma candidata íntegra e coberta por família pelo maior Sharpe líquido do cesto, depois menor turnover e ordem da grade. Métricas indefinidas ficam NA. Sem evidência para ordenar, declarar inconclusivo. Reportar métricas da seção 5 e DSR diário em IS+VAL e VAL com N bruto, 15 e efetivo. Para o HR, bootstrap circular pareado em fluxo próprio PCG64, seed 20261213, 2.000 réplicas por bloco de 20, 40 e 60 dias, IC bilateral percentil de 95% conforme [adendo](ADENDO_F03.2B.md).
 
-Exigir no HR retorno positivo e Sharpe superior ao hold e à passiva comparável em base e estresse, MDD menor que hold em base e estabilidade nos L imediatamente adjacentes com mesmo alvo, retorno base não negativo e diferença de Sharpe não negativa contra a passiva comparável. Sinalizar bordas. Reportar atraso, sensibilidade à volatilidade, regimes e concentração. Meta de redução relativa de MDD de 30%, DSR e IC são diagnósticos. Aplicar os quatro estados da seção 7 sem substituir a selecionada.
+Exigir no HR retorno positivo e Sharpe superior ao hold e à passiva comparável em base e estresse, MDD menor que hold em base e estabilidade nos L imediatamente adjacentes com mesmo alvo, retorno base não negativo e diferença de Sharpe estritamente positiva contra a passiva comparável. Sinalizar bordas. Reportar atraso, sensibilidade à volatilidade, regimes e concentração. Meta de redução relativa de MDD de 30%, DSR e IC são diagnósticos. Aplicar os quatro estados da seção 7 sem substituir a selecionada.
 
 ## Ledger e custódia
 
