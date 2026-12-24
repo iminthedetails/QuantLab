@@ -37,9 +37,7 @@ def test_null_distribution(paths: Matrix) -> None:
     # Seis erros-padrão sob o nulo, com covariância amostral (n-1).
     assert np.all(abs(sample.mean(axis=0) + variance / 2) < 6 * np.sqrt(variance / n))
     assert np.all(abs(paths.mean(axis=(0, 1))) < 6 * np.sqrt(np.expm1(variance) / n))
-    covariance_se = np.sqrt(
-        (np.outer(variance, variance) + IS_COVARIANCE**2) / (n - 1)
-    )
+    covariance_se = np.sqrt((np.outer(variance, variance) + IS_COVARIANCE**2) / (n - 1))
     assert np.all(abs(np.cov(sample.T) - IS_COVARIANCE) < 6 * covariance_se)
     standardized = (logs + variance / 2) / np.sqrt(variance)
     assert np.all(abs((standardized**3).mean(axis=(0, 1))) < 6 * np.sqrt(15 / n))

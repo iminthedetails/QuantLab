@@ -379,9 +379,7 @@ def test_delay_two_keeps_original_band_and_pending_orders() -> None:
     second = (cash + 25 * 102) * Decimal("0.52") / 102 - 25
     cash -= second * 102 * buy_factor
     final = cash + (25 + second) * 70 * Decimal("0.9995") * Decimal("0.999")
-    assert orders["size"][1] == pytest.approx(
-        float(second), abs=UNITS_TOL, rel=REL_TOL
-    )
+    assert orders["size"][1] == pytest.approx(float(second), abs=UNITS_TOL, rel=REL_TOL)
     assert portfolio.cash().to_numpy().ravel()[-1] == pytest.approx(
         float(final), abs=CASH_TOL, rel=REL_TOL
     )
@@ -418,9 +416,7 @@ def test_final_liquidation_is_separate_and_charges_only_open_sleeves(
     cash = Decimal(INITIAL) - 25 * 100 * (1 + slip) * (1 + fee)
     sale = 25 * 150 * (1 - slip)
     expected = cash + sale - sale * fee
-    assert before[-1, 0] == pytest.approx(
-        float(cash + 3750), abs=CASH_TOL, rel=REL_TOL
-    )
+    assert before[-1, 0] == pytest.approx(float(cash + 3750), abs=CASH_TOL, rel=REL_TOL)
     assert liquidated[0] == pytest.approx(float(expected), abs=CASH_TOL, rel=REL_TOL)
     assert liquidated[1] == INITIAL
     np.testing.assert_array_equal(portfolio.value().to_numpy(), before)

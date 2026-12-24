@@ -124,7 +124,9 @@ def operations(
         raise ValueError("Aberturas ou início incompatíveis com a carteira")
     if not np.isfinite(opens).all() or (opens <= 0).any():
         raise ValueError("Aberturas inválidas")
-    if sleeve is not None and (portfolio.cash_sharing or not 0 <= sleeve < opens.shape[1]):
+    if sleeve is not None and (
+        portfolio.cash_sharing or not 0 <= sleeve < opens.shape[1]
+    ):
         raise ValueError("Sleeve exige caixa independente")
     records = portfolio.orders.records_arr
     if (records["idx"] < start).any():
@@ -148,7 +150,11 @@ def operations(
     turnover = fees = slippage = 0.0
     for fill in records:
         day, col = int(fill["idx"]), int(fill["col"])
-        quantity, price, fee = float(fill["size"]), float(fill["price"]), float(fill["fees"])
+        quantity, price, fee = (
+            float(fill["size"]),
+            float(fill["price"]),
+            float(fill["fees"]),
+        )
         direction = 1 if fill["side"] == 0 else -1
         notional = quantity * price
         turnover += notional / float(prior[day - start])
@@ -171,8 +177,14 @@ def operations(
                 closed.append(Episode(col, entry, exit_day, profit))
     days = len(equity)
     return Operations(
-        turnover * 365 / days, len(records), len(records) / days,
-        float(exposure.mean()), fees, slippage, closed, still_open
+        turnover * 365 / days,
+        len(records),
+        len(records) / days,
+        float(exposure.mean()),
+        fees,
+        slippage,
+        closed,
+        still_open,
     )
 
 
@@ -215,6 +227,8 @@ def volatility_match(
     if left is None or not base or actual is None:
         return VolatilityMatch(None, None, realized_exposure, None)
     return VolatilityMatch(
-        diagnostic_exposure(left, base), left > base, realized_exposure,
-        (left - actual) * sqrt(365)
+        diagnostic_exposure(left, base),
+        left > base,
+        realized_exposure,
+        (left - actual) * sqrt(365),
     )

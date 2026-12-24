@@ -78,7 +78,9 @@ def test_order_accounting_and_episode_attribution() -> None:
     assert report.closed[0][:3] == (0, 0, 2)
     assert report.closed[0].net_profit == pytest.approx(profit)
     assert report.still_open[0][:3] == (0, 4, None)
-    assert report.still_open[0].net_profit == pytest.approx(second_size * 130 - second * 1.001)
+    assert report.still_open[0].net_profit == pytest.approx(
+        second_size * 130 - second * 1.001
+    )
     assert profit_concentration(report.closed) == 1
     assert profit_concentration([]) is None
     assert profit_concentration([Episode(0, 0, 1, p) for p in (4, 6, -5)]) == 0.6
@@ -106,9 +108,9 @@ def test_benchmark_and_realized_volatility_gap() -> None:
     assert match.annual_volatility_gap == pytest.approx(stdev(b) * 0.02 * sqrt(365))
     capped = volatility_match(basket * 2, basket, basket, realized_exposure=1)
     assert capped.capped and capped.target == 1
-    assert volatility_match(
-        basket, basket * 0, basket, realized_exposure=0
-    ).target is None
+    assert (
+        volatility_match(basket, basket * 0, basket, realized_exposure=0).target is None
+    )
     with pytest.raises(ValueError):
         compare(left, right[1:])
 
@@ -131,9 +133,9 @@ def test_dsr_daily_frequency_non_excess_kurtosis_and_selection_penalty() -> None
     pearson = 3 + 4 * (6 * (m4 / m2**2 - 3) + 6) / 6
     variance = 1 - skew * ratio + (pearson - 1) * ratio**2 / 4
     expected = (1 + erf((ratio - hurdle) * sqrt(4 / (2 * variance)))) / 2
-    assert deflated_sharpe(
-        np.array(data), trials=2, sharpe_std=0.15
-    ) == pytest.approx(expected, abs=1e-12)
+    assert deflated_sharpe(np.array(data), trials=2, sharpe_std=0.15) == pytest.approx(
+        expected, abs=1e-12
+    )
     assert deflated_sharpe(np.zeros(10), trials=2, sharpe_std=0.1) is None
 
 
@@ -148,7 +150,9 @@ def test_trial_dependence_and_separate_validation() -> None:
     diagnostics = selection_diagnostics(val * 2, val, 0)
     assert diagnostics["VAL"].n_raw == 2
     spread = stdev(mean(col) / stdev(col) for col in val.T)
-    assert diagnostics["VAL"].dsr_n15 == deflated_sharpe(val[:, 0], trials=15, sharpe_std=spread)
+    assert diagnostics["VAL"].dsr_n15 == deflated_sharpe(
+        val[:, 0], trials=15, sharpe_std=spread
+    )
     assert diagnostics["VAL"].n_eff == pytest.approx(2 - 1 / sqrt(2))
     assert diagnostics["VAL"].dsr_raw != diagnostics["IS+VAL"].dsr_raw
     assert diagnostics["VAL"].dsr_effective is not None
@@ -171,7 +175,9 @@ def test_paired_circular_bootstrap_by_independent_counts() -> None:
         # As séries têm diferença constante e o mesmo desvio padrão.
         estimates = []
         for _ in range(2000):
-            starts = rng.integers(days, size=(days + block - 1) // block, dtype=np.int64)
+            starts = rng.integers(
+                days, size=(days + block - 1) // block, dtype=np.int64
+            )
             count = sum(
                 positive[(int(starts[i // block]) + i % block) % days]
                 for i in range(days)
@@ -180,12 +186,44 @@ def test_paired_circular_bootstrap_by_independent_counts() -> None:
             estimates.append(0.01 * sqrt(365) / sigma)
         estimates.sort()
         assert result.valid_replicates == 2000
-        assert result.lower == pytest.approx(0.05 * estimates[99] + 0.95 * estimates[100])
+        assert result.lower == pytest.approx(
+            0.025 * estimates[49] + 0.975 * estimates[50]
+        )
+        assert result.upper == pytest.approx(
+            0.975 * estimates[1949] + 0.025 * estimates[1950]
+        )
 
 
 def test_bootstrap_inconclusive() -> None:
     x = np.array([0.01, -0.01] * 10)
     for y in (x, np.zeros_like(x)):
         for result in paired_percentile_intervals(x, y).values():
-            assert result.lower is None
+            assert result.lower is None and result.upper is None
             assert result.valid_replicates == 0
+
+
+def test_bootstrap_interpolates_both_tails_without_ties() -> None:
+    days = 83
+    a = [((i * 17) % 31 - 12 + i / 100) / 1000 for i in range(days)]
+    b = [((i * 7) % 19 - 9) / 1000 for i in range(days)]
+    result = paired_percentile_intervals(np.array(a), np.array(b))[20]
+    rng = np.random.Generator(np.random.PCG64(20261213))
+    samples = []
+    for _ in range(2000):
+        indices = [
+            (int(j) + k) % days
+            for j in rng.integers(days, size=5, dtype=np.int64)
+            for k in range(20)
+        ][:days]
+        left, right = [a[i] for i in indices], [b[i] for i in indices]
+        samples.append(
+            (mean(left) / stdev(left) - mean(right) / stdev(right)) * sqrt(365)
+        )
+    samples.sort()
+    assert samples[49] < samples[50] and samples[1949] < samples[1950]
+    assert result.lower == pytest.approx(
+        (samples[49] + 39 * samples[50]) / 40, abs=1e-12
+    )
+    assert result.upper == pytest.approx(
+        (39 * samples[1949] + samples[1950]) / 40, abs=1e-12
+    )

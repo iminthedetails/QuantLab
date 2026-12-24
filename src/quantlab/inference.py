@@ -1,8 +1,6 @@
 """Diagnósticos do EXP-001. Entradas em retornos líquidos simples diários.
 
-As funções nomeiam as escolhas em aberto no pré-registro: interpolação de
-Bailey e López de Prado, momentos corrigidos e limite percentil unilateral. O DSR é um
-diagnóstico de seleção, sem correção para autocorrelação temporal.
+O IC percentil é bilateral. O DSR é um diagnóstico de seleção, sem correção para autocorrelação temporal.
 """
 
 from math import e, isfinite, sqrt
@@ -97,21 +95,30 @@ def selection_diagnostics(
     Uma tentativa com Sharpe indefinido impede estimar a dispersão conjunta.
     """
     if (
-        in_sample.ndim != 2 or validation.ndim != 2
-        or not len(in_sample) or not len(validation)
+        in_sample.ndim != 2
+        or validation.ndim != 2
+        or not len(in_sample)
+        or not len(validation)
         or in_sample.shape[1] != validation.shape[1]
         or not 0 <= selected < validation.shape[1]
     ):
         raise ValueError("Blocos ou tentativas incompatíveis")
     results = {}
-    for label, data in (("IS+VAL", np.vstack((in_sample, validation))), ("VAL", validation)):
+    for label, data in (
+        ("IS+VAL", np.vstack((in_sample, validation))),
+        ("VAL", validation),
+    ):
         count = data.shape[1]
         effective = effective_trials(data)
         ratios = [daily_sharpe(column) for column in data.T]
         if None in ratios:
             results[label] = SelectionDiagnostic(count, effective, None, None, None)
             continue
-        spread = 0.0 if count == 1 else float(np.std(np.asarray(ratios, dtype=float), ddof=1))
+        spread = (
+            0.0
+            if count == 1
+            else float(np.std(np.asarray(ratios, dtype=float), ddof=1))
+        )
         chosen = data[:, selected]
         raw = deflated_sharpe(chosen, trials=count, sharpe_std=spread)
         fixed = deflated_sharpe(chosen, trials=15, sharpe_std=spread)
@@ -125,18 +132,23 @@ def selection_diagnostics(
 class SharpeInterval(NamedTuple):
     difference: float | None
     lower: float | None
+    upper: float | None
     valid_replicates: int
 
 
-def circular_indices(starts: NDArray[np.int64], block: int, days: int) -> NDArray[np.int64]:
+def circular_indices(
+    starts: NDArray[np.int64], block: int, days: int
+) -> NDArray[np.int64]:
     """Cada início gera um bloco consecutivo, circular, truncado ao tamanho original."""
-    return np.asarray((starts[:, None] + np.arange(block)) % days, dtype=np.int64).ravel()[:days]
+    return np.asarray(
+        (starts[:, None] + np.arange(block)) % days, dtype=np.int64
+    ).ravel()[:days]
 
 
 def paired_percentile_intervals(
     candidate: Matrix, benchmark: Matrix
 ) -> dict[int, SharpeInterval]:
-    """Limite inferior percentil unilateral de 95% para diferença de Sharpes anualizados.
+    """IC percentil bilateral de 95% para diferença de Sharpes anualizados.
 
     Gerador PCG64 único na ordem 20, 40, 60. Uma série que cabe num bloco
     não permite reamostragem informativa. Réplicas indefinidas são contadas
@@ -152,18 +164,22 @@ def paired_percentile_intervals(
     intervals = {}
     for block in BLOCKS:
         if estimate is None or days <= block:
-            intervals[block] = SharpeInterval(estimate, None, 0)
+            intervals[block] = SharpeInterval(estimate, None, None, 0)
             continue
         differences = []
         for _ in range(REPLICATES):
-            starts = rng.integers(days, size=(days + block - 1) // block, dtype=np.int64)
+            starts = rng.integers(
+                days, size=(days + block - 1) // block, dtype=np.int64
+            )
             indices = circular_indices(starts, block, days)
             a = daily_sharpe(candidate[indices])
             b = daily_sharpe(benchmark[indices])
             if a is not None and b is not None:
                 differences.append((a - b) * sqrt(365))
-        low = None
+        low = high = None
         if len(differences) == REPLICATES:
-            low = float(np.quantile(differences, 0.05, method="linear"))
-        intervals[block] = SharpeInterval(estimate, low, len(differences))
+            low, high = map(
+                float, np.quantile(differences, [0.025, 0.975], method="linear")
+            )
+        intervals[block] = SharpeInterval(estimate, low, high, len(differences))
     return intervals
