@@ -44,7 +44,7 @@ Verificações realizadas em 13 de dezembro de 2026 para klines Spot de 1 dia UT
 ## Pendências
 
 - O manifesto de conteúdo do holdout e o registro de acessos ficam com o custodiante ou processo isolado, conforme o protocolo.
-- A taxa taker VIP 0 vigente e as condições efetivas por par ainda precisam de confirmação. As fixtures independentes da F02.1 à F02.4A já validaram a contabilidade, a banda e a execução no VectorBT 1.2.2, incluindo atraso e liquidação final. Precisão, mínimos e arredondamento de negociação por par e critérios operacionais restantes do pré-registro seguem pendentes.
+- A F03.5 confirmou a tabela pública de Usuário Regular e consultou os filtros Spot de BTCUSDT e ETHUSDT. O [pré-registro](PRE_REGISTRATION.md) discrimina condições promocionais, divergência temporal da API, aproximação fracionária e limitações quanto às comissões individuais e aos lotes históricos. As fixtures independentes da F02.1 à F02.4A validaram a contabilidade, banda, atraso e liquidação no VectorBT 1.2.2.
 
 ## Ambiente histórico da F01.1
 
