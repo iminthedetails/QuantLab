@@ -1,12 +1,17 @@
-"""CLI serial da validação sintética do EXP-001."""
+"""Validação sintética. Use --resume com a mesma saída para continuar."""
 
 import argparse
 import json
+import sys
 from collections.abc import Iterable
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from datetime import date, timedelta
 from decimal import Decimal
+from hashlib import sha256
+from itertools import islice
 from pathlib import Path
 from time import perf_counter
+from typing import TypedDict, cast
 
 import numpy as np
 import vectorbt as vbt
@@ -24,6 +29,12 @@ from quantlab.synthetic import (
     deterministic_returns,
     null_returns,
     synthetic_prices,
+)
+from quantlab.synthetic_checkpoints import (
+    encoded,
+    prepare_directory,
+    run_identity,
+    write_json,
 )
 
 CAPITAL = 10_000
@@ -119,124 +130,75 @@ def reconcile(
     return rows
 
 
-def validation_report(
-    scenarios: Iterable[tuple[str, Matrix]], configs: tuple[Configuration, ...]
-) -> dict[str, object]:
-    started = perf_counter()
+class Partial(TypedDict):
+    case: dict[str, object] | None
+    failures: list[dict[str, object]]
+    samples: dict[str, list[dict[str, object]]]
+    deltas: dict[str, list[float]]
+    baseline_seconds: float
+    hypothesis_seconds: float
+
+
+def _evaluate(
+    scenario: tuple[str, Matrix], configs: tuple[Configuration, ...]
+) -> Partial:
+    name, returns = scenario
     failures: list[dict[str, object]] = []
-    cases = []
     samples: dict[str, list[dict[str, object]]] = {"H1": [], "H2": []}
     null_deltas: dict[str, list[float]] = {}
-    for name, returns in scenarios:
-        try:
-            opens, closes = synthetic_prices(returns)
-            if len(opens) <= WARMUP_DAYS:
-                raise ValueError("Cenário sem janela de avaliação")
-        except (ValueError, ArithmeticError) as error:
-            failures.append({"scenario": name, "error": str(error)})
-            continue
-        case: dict[str, object] = {"scenario": name, "days": len(opens) - WARMUP_DAYS}
-        cases.append(case)
-        base: dict[tuple[str, str, str], float] = {}
-        for cost_free in (False, True):
-            mode = "cost_free" if cost_free else "net"
-            reports: dict[str, dict[str, dict[str, object]]] = {}
-            case[mode] = reports
-            for scope, columns in (
-                ("basket", slice(None)),
-                (SYMBOLS[0], slice(0, 1)),
-                (SYMBOLS[1], slice(1, 2)),
-            ):
-                specs: list[tuple[str, float | None]] = [
-                    ("cash", None),
-                    ("hold", None),
-                    ("quarterly", None),
-                ]
-                specs.extend(("passive", weight) for weight in PASSIVE_WEIGHTS)
-                for kind, exposure in specs:
-                    label = kind if exposure is None else f"{kind}_{exposure}"
-                    try:
-                        select = opens[:, columns]
-                        portfolio = execute_baseline(
-                            select,
-                            closes[:, columns],
-                            FIRST_DAY,
-                            kind,
-                            exposure=exposure,
-                            cost_free=cost_free,
-                            capital=CAPITAL if scope == "basket" else CAPITAL / 2,
-                        )
-                        reports.setdefault(label, {})[scope] = summarize(
-                            portfolio,
-                            select,
-                            cost_free=cost_free,
-                        )
-                    except (
-                        ValueError,
-                        ArithmeticError,
-                        RuntimeError,
-                        RejectedOrderError,
-                    ) as error:
-                        failures.append(
-                            {
-                                "scenario": name,
-                                "mode": mode,
-                                "configuration": label,
-                                "scope": scope,
-                                "error": str(error),
-                            }
-                        )
-            for config in configs:
-                family = "H1" if config.volatility_target is None else "H2"
-                key = f"{family}_{config.lookback}_{config.volatility_target}"
+    result_part = Partial(
+        case=None,
+        failures=failures,
+        samples=samples,
+        deltas=null_deltas,
+        baseline_seconds=0.0,
+        hypothesis_seconds=0.0,
+    )
+    try:
+        opens, closes = synthetic_prices(returns)
+        if len(opens) <= WARMUP_DAYS:
+            raise ValueError("Cenário sem janela de avaliação")
+    except (ValueError, ArithmeticError) as error:
+        failures.append({"scenario": name, "error": str(error)})
+        return result_part
+    case: dict[str, object] = {"scenario": name, "days": len(opens) - WARMUP_DAYS}
+    result_part["case"] = case
+    base: dict[tuple[str, str, str], float] = {}
+    for cost_free in (False, True):
+        mode = "cost_free" if cost_free else "net"
+        reports: dict[str, dict[str, dict[str, object]]] = {}
+        case[mode] = reports
+        for scope, columns in (
+            ("basket", slice(None)),
+            (SYMBOLS[0], slice(0, 1)),
+            (SYMBOLS[1], slice(1, 2)),
+        ):
+            specs: list[tuple[str, float | None]] = [
+                ("cash", None),
+                ("hold", None),
+                ("quarterly", None),
+            ]
+            specs.extend(("passive", weight) for weight in PASSIVE_WEIGHTS)
+            for kind, exposure in specs:
+                label = kind if exposure is None else f"{kind}_{exposure}"
                 try:
-                    portfolio, _, decisions = execute_hypothesis(
-                        opens, closes, config, cost_free=cost_free
+                    select = opens[:, columns]
+                    start = perf_counter()
+                    portfolio = execute_baseline(
+                        select,
+                        closes[:, columns],
+                        FIRST_DAY,
+                        kind,
+                        exposure=exposure,
+                        cost_free=cost_free,
+                        capital=CAPITAL if scope == "basket" else CAPITAL / 2,
                     )
-                    result = {
-                        "basket": summarize(portfolio, opens, cost_free=cost_free)
-                    }
-                    for col, symbol in enumerate(SYMBOLS):
-                        result[symbol] = summarize(
-                            portfolio, opens, sleeve=col, cost_free=cost_free
-                        )
-                    for scope, row in result.items():
-                        total = row["total_return"]
-                        sharpe = row["sharpe"]
-                        assert isinstance(total, float)
-                        row["benchmark_differences"] = {
-                            label: {
-                                "total_return": total - float(other_return),
-                                "sharpe": sharpe - other_sharpe
-                                if isinstance(sharpe, float)
-                                and isinstance(other_sharpe, float)
-                                else None,
-                            }
-                            for label, entries in reports.items()
-                            if scope in entries and not label.startswith(("H1_", "H2_"))
-                            if isinstance(
-                                other_return := entries[scope]["total_return"], float
-                            )
-                            for other_sharpe in (entries[scope]["sharpe"],)
-                        }
-                        if name.startswith("null_"):
-                            pair = (name, key, scope)
-                            if not cost_free:
-                                base[pair] = total
-                            elif pair in base:
-                                null_deltas.setdefault(f"{key}/{scope}", []).append(
-                                    base[pair] - total
-                                )
-                    reports[key] = result
-                    if not cost_free and len(samples[family]) < 5:
-                        rows = reconcile(
-                            portfolio, opens, decisions, 5 - len(samples[family])
-                        )
-                        for row in rows:
-                            row.update(scenario=name, configuration=key)
-                            if not row["passed"]:
-                                failures.append({"reconciliation": row})
-                        samples[family].extend(rows)
+                    result_part["baseline_seconds"] += perf_counter() - start
+                    reports.setdefault(label, {})[scope] = summarize(
+                        portfolio,
+                        select,
+                        cost_free=cost_free,
+                    )
                 except (
                     ValueError,
                     ArithmeticError,
@@ -247,10 +209,78 @@ def validation_report(
                         {
                             "scenario": name,
                             "mode": mode,
-                            "configuration": key,
+                            "configuration": label,
+                            "scope": scope,
                             "error": str(error),
                         }
                     )
+        for config in configs:
+            family = "H1" if config.volatility_target is None else "H2"
+            key = f"{family}_{config.lookback}_{config.volatility_target}"
+            try:
+                start = perf_counter()
+                portfolio, _, decisions = execute_hypothesis(
+                    opens, closes, config, cost_free=cost_free
+                )
+                result_part["hypothesis_seconds"] += perf_counter() - start
+                result = {"basket": summarize(portfolio, opens, cost_free=cost_free)}
+                for col, symbol in enumerate(SYMBOLS):
+                    result[symbol] = summarize(
+                        portfolio, opens, sleeve=col, cost_free=cost_free
+                    )
+                for scope, row in result.items():
+                    total = row["total_return"]
+                    sharpe = row["sharpe"]
+                    assert isinstance(total, float)
+                    row["benchmark_differences"] = {
+                        label: {
+                            "total_return": total - float(other_return),
+                            "sharpe": sharpe - other_sharpe
+                            if isinstance(sharpe, float)
+                            and isinstance(other_sharpe, float)
+                            else None,
+                        }
+                        for label, entries in reports.items()
+                        if scope in entries and not label.startswith(("H1_", "H2_"))
+                        if isinstance(
+                            other_return := entries[scope]["total_return"], float
+                        )
+                        for other_sharpe in (entries[scope]["sharpe"],)
+                    }
+                    if name.startswith("null_"):
+                        pair = (name, key, scope)
+                        if not cost_free:
+                            base[pair] = total
+                        elif pair in base:
+                            null_deltas.setdefault(f"{key}/{scope}", []).append(
+                                base[pair] - total
+                            )
+                reports[key] = result
+                if not cost_free and len(samples[family]) < 5:
+                    rows = reconcile(
+                        portfolio, opens, decisions, 5 - len(samples[family])
+                    )
+                    for row in rows:
+                        row.update(scenario=name, configuration=key)
+                    samples[family].extend(rows)
+            except (
+                ValueError,
+                ArithmeticError,
+                RuntimeError,
+                RejectedOrderError,
+            ) as error:
+                failures.append(
+                    {
+                        "scenario": name,
+                        "mode": mode,
+                        "configuration": key,
+                        "error": str(error),
+                    }
+                )
+    return result_part
+
+
+def _settings(configs: tuple[Configuration, ...]) -> dict[str, object]:
     return {
         "seed": SEED,
         "rng": "PCG64/Cholesky",
@@ -263,8 +293,35 @@ def validation_report(
         "warmup_days": WARMUP_DAYS,
         "costs_bps": {"net": [10, 5], "cost_free": [0, 0]},
         "delay": 1,
-        "duration_seconds": perf_counter() - started,
+        "symbols": SYMBOLS,
+        "passive_weights": PASSIVE_WEIGHTS,
         "inference_reserved_for_hr": {"blocks": BLOCKS, "replicates": REPLICATES},
+    }
+
+
+def _combine(
+    parts: Iterable[Partial], settings: dict[str, object], started: float
+) -> dict[str, object]:
+    # Ordem original, inclusive para somas, falhas e as cinco primeiras operações.
+    cases = []
+    failures: list[dict[str, object]] = []
+    samples: dict[str, list[dict[str, object]]] = {"H1": [], "H2": []}
+    null_deltas: dict[str, list[float]] = {}
+    for part in parts:
+        if part["case"] is not None:
+            cases.append(part["case"])
+        failures.extend(part["failures"])
+        for family, rows in part["samples"].items():
+            take = rows[: 5 - len(samples[family])]
+            samples[family].extend(take)
+            failures.extend(
+                {"reconciliation": row} for row in take if not row["passed"]
+            )
+        for key, values in part["deltas"].items():
+            null_deltas.setdefault(key, []).extend(values)
+    return {
+        **settings,
+        "duration_seconds": perf_counter() - started,
         "cases": cases,
         "failures": failures,
         "reconciliation": samples,
@@ -281,16 +338,171 @@ def scenarios() -> Iterable[tuple[str, Matrix]]:
     yield from deterministic_returns().items()
 
 
+def validation_report(
+    scenarios: Iterable[tuple[str, Matrix]], configs: tuple[Configuration, ...]
+) -> dict[str, object]:
+    started = perf_counter()
+    return _combine(
+        (_evaluate(item, configs) for item in scenarios), _settings(configs), started
+    )
+
+
+def _progress(
+    completed: int, total: int, reused: int, started: float, previous: float
+) -> None:
+    elapsed = perf_counter() - started
+    remaining = total - completed
+    fresh = completed - reused
+    eta = "calculando"
+    if fresh:
+        eta = str(timedelta(seconds=round(elapsed * remaining / fresh)))
+    elif completed:
+        eta = str(timedelta(seconds=round(previous * remaining / completed)))
+    print(
+        f"{completed}/{total} ({completed / total:.1%}) | retomados {reused} | "
+        f"decorrido {timedelta(seconds=round(previous + elapsed))} | restante {eta}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _restore(path: Path, run_id: str, index: int) -> tuple[float, Partial]:
+    data = json.loads(path.read_bytes())
+    checksum = data.pop("sha256", None) if isinstance(data, dict) else None
+    if (
+        checksum != sha256(encoded(data)).hexdigest()
+        or data.get("run_id") != run_id
+        or data.get("index") != index
+    ):
+        raise ValueError(f"Checkpoint incompatível ou corrompido: {path}")
+    return float(data["elapsed"]), cast(Partial, data["result"])
+
+
+def run_validation(output: Path, *, workers: int, resume: bool) -> int:
+    """Gera todo o lote uma vez no pai. Somente o pai publica resultados."""
+    if workers < 1:
+        raise ValueError("--workers deve ser positivo")
+    started = perf_counter()
+    inputs = list(scenarios())
+    settings = _settings(GRID)
+    identity = run_identity(settings, inputs)
+    manifest: dict[str, object] = {
+        "identity": identity,
+        "settings": settings,
+        "scenarios": [name for name, _ in inputs],
+    }
+    directory = prepare_directory(output, manifest, resume=resume)
+    run_id = str(identity["run_id"])
+    paths = [directory / f"{i:03}.json" for i in range(len(inputs))]
+    completed: dict[int, Partial] = {}
+    previous = 0.0
+    for i, path in enumerate(paths):
+        if path.exists():
+            elapsed, completed[i] = _restore(path, run_id, i)
+            previous = max(previous, elapsed)
+    reused = len(completed)
+    total = len(inputs)
+    _progress(reused, total, reused, started, previous)
+
+    def publish(index: int, part: Partial) -> None:
+        record: dict[str, object] = {
+            "run_id": run_id,
+            "index": index,
+            "elapsed": previous + (perf_counter() - started),
+            "workers": workers,
+            "result": part,
+        }
+        record["sha256"] = sha256(encoded(record)).hexdigest()
+        write_json(paths[index], record)
+        completed[index] = part
+        _progress(len(completed), total, reused, started, previous)
+
+    missing = (i for i in range(total) if i not in completed)
+    if workers == 1:
+        for i in missing:
+            publish(i, _evaluate(inputs[i], GRID))
+    elif reused < total:
+        # Limita o trabalho em voo ao número de processos, inclusive sob Ctrl+C.
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            pending = {
+                pool.submit(_evaluate, inputs[i], GRID): i
+                for i in islice(missing, workers)
+            }
+            while pending:
+                done, _ = wait(pending, timeout=10, return_when=FIRST_COMPLETED)
+                if not done:
+                    _progress(len(completed), total, reused, started, previous)
+                for future in done:
+                    publish(pending.pop(future), future.result())
+                    i_next = next(missing, None)
+                    if i_next is not None:
+                        pending[pool.submit(_evaluate, inputs[i_next], GRID)] = i_next
+
+    report = _combine(
+        (completed[i] for i in range(total)), settings, started - previous
+    )
+    report.update(identity=identity, workers=workers, resumed_scenarios=reused)
+    write_json(output, report)
+    return int(bool(report["failures"]))
+
+
+def benchmark(workers: int) -> None:
+    """Quatro trajetórias, primeira configuração de cada família e todos os baselines."""
+    inputs = list(islice(scenarios(), 4))
+    configs = (GRID[0], GRID[5])
+    _evaluate((inputs[0][0], inputs[0][1][: WARMUP_DAYS + 19]), configs)
+    start = perf_counter()
+    serial = [_evaluate(item, configs) for item in inputs]
+    seconds = perf_counter() - start
+    timings = {
+        "serial_seconds": seconds,
+        "baseline_seconds": sum(p["baseline_seconds"] for p in serial),
+        "hypothesis_seconds": sum(p["hypothesis_seconds"] for p in serial),
+    }
+    reference = _combine(serial, _settings(configs), start)
+    reference.pop("duration_seconds")
+    if reference["failures"]:
+        raise ValueError(f"Falhas no benchmark: {reference['failures']}")
+    start = perf_counter()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for phase in ("startup_included_seconds", "warm_seconds"):
+            futures = [pool.submit(_evaluate, item, configs) for item in inputs]
+            results = [future.result() for future in futures]
+            timings[phase] = perf_counter() - start
+            report = _combine(results, _settings(configs), start)
+            report.pop("duration_seconds")
+            if report != reference:
+                raise ValueError("Divergência financeira no benchmark")
+            start = perf_counter()
+    print(json.dumps({"workers": workers, "identical": True, **timings}, indent=2))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    report = validation_report(scenarios(), GRID)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8"
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--output", type=Path, help="Relatório JSON da validação integral"
     )
-    return int(bool(report["failures"]))
+    mode.add_argument("--benchmark", action="store_true", help=benchmark.__doc__)
+    parser.add_argument("--resume", action="store_true", help="Reutilizar checkpoints")
+    parser.add_argument("--workers", type=int, help="Processos (padrão 1, benchmark 2)")
+    args = parser.parse_args()
+    if args.workers is not None and args.workers < 1:
+        parser.error("--workers deve ser positivo")
+    if args.resume and args.benchmark:
+        parser.error("--resume exige --output")
+    try:
+        if args.benchmark:
+            benchmark(args.workers or 2)
+            return 0
+        return run_validation(
+            args.output, workers=args.workers or 1, resume=args.resume
+        )
+    except KeyboardInterrupt:
+        print("Interrompido. Retome com --resume.", file=sys.stderr)
+        return 130
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
