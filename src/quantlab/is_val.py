@@ -22,7 +22,15 @@ import numpy as np
 import vectorbt as vbt
 from vectorbt.portfolio.enums import RejectedOrderError
 
-from quantlab.experiment import Block, Row, Trial, assemble, evaluate, plan
+from quantlab.experiment import (
+    Block,
+    Row,
+    Trial,
+    assemble,
+    evaluate,
+    plan,
+    regime_labels,
+)
 from quantlab.inference import SEED
 from quantlab.ingest import (
     DAY,
@@ -42,7 +50,11 @@ IMPLEMENTATION = "b571180ae146c4393e7a902afc74f4432d05ed7f"
 REGISTRATION = "322c92dd6874010d30c0bcc9574f103a84e241fd"
 MANIFEST = "d15c74e067f346437cce1defc4772b8a3f4d16dedab96324cc4c6225ae04556c"
 LOCK = "86999c11f657d7cdd8edf9b28cb5b5dc997e9de6bb8a9d7ab4ee032be5a0ef7c"
-EXECUTOR = ("src/quantlab/experiment.py", "src/quantlab/is_val.py")
+EXECUTOR = (
+    "src/quantlab/experiment.py",
+    "src/quantlab/is_val.py",
+    "ADENDO_OPERACIONAL_F03.6B.md",
+)
 SPLIT = date(2023, 1, 1)
 HEADER = [
     "event_id",
@@ -79,7 +91,7 @@ def _text(path: str) -> bytes:
 def identity() -> Row:
     files = {path: sha256(_text(path)) for path in EXECUTOR}
     return {
-        "version": "F03.6",
+        "version": "F03.6B",
         "commit": _git("log", "-1", "--format=%H", "--", *EXECUTOR),
         "executor_sha256": sha256(encoded(files)),
         "files": files,
@@ -118,7 +130,13 @@ def verify_source(info: Row) -> None:
     )
     _git("diff", "--exit-code", info["commit"], "--", *EXECUTOR)
     if _git(
-        "status", "--porcelain", "--", "src", "QUANT_F00_v1.0", "PRE_REGISTRATION.md"
+        "status",
+        "--porcelain",
+        "--",
+        "src",
+        "QUANT_F00_v1.0",
+        "PRE_REGISTRATION.md",
+        *EXECUTOR,
     ):
         raise ValueError("Fontes ou documentos locais divergentes")
     if (
@@ -403,12 +421,16 @@ def run(
             results[trial] = part
             _progress(len(results), len(tasks), reused, started, previous)
 
-    report = assemble(results)
+    is_labels, frozen = regime_labels(blocks["IS"].closes, WARMUP_DAYS)
+    val_labels, _ = regime_labels(blocks["VAL"].closes, WARMUP_DAYS, frozen)
+    report = assemble(results, {"IS": is_labels, "VAL": val_labels})
+    report["regime_volatility_median_is"] = dict(zip(SYMBOLS, frozen, strict=True))
+    regimes_path = output.with_name(output.stem + "-regimes.csv")
+    _publish_csv(regimes_path, report["regimes"])
     report.update(
         identity=ledger.info,
         plan=[t.parameters() for t in tasks],
         limitations=[
-            "Regimes sem convenção operacional aprovada",
             "Bootstrap e vol-matched reservados ao HR",
         ],
     )
@@ -421,6 +443,7 @@ def run(
         metrics={
             "selection": report["selection"],
             "csv_sha256": sha256(csv_path.read_bytes()),
+            "regimes_csv_sha256": sha256(regimes_path.read_bytes()),
             "failures": len(report["failures"]),
         },
         artifact=sha256(output.read_bytes()),

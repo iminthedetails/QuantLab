@@ -120,6 +120,21 @@ def test_synthetic_plan_ledger_and_resume(tmp_path: Path) -> None:
     report = json.loads(output.read_bytes())
     assert len(report["records"]) == 378 and not report["failures"]
     assert set(report["selection"]) == {"H1", "H2"}
+    diagnostics = report["regimes"]
+    assert len(diagnostics) == 126 * 2 * 5
+    trial_rows = [
+        r
+        for r in diagnostics
+        if r["block"] == "VAL"
+        and r["mode"] == "base"
+        and r["scope"] == "BTCUSDT"
+        and r["name"] == "cash"
+    ]
+    assert sum(r["observations"] for r in trial_rows) == 35
+    with output.with_name("is-val-regimes.csv").open(
+        encoding="utf8", newline=""
+    ) as stream:
+        assert len(list(csv.DictReader(stream))) == len(diagnostics)
     rows = report["records"]
     assert any(r["total_return"] < 0 for r in rows)
     assert all(
@@ -171,6 +186,58 @@ def test_synthetic_plan_ledger_and_resume(tmp_path: Path) -> None:
 
 
 def test_no_selection_on_integrity_failure() -> None:
-    report = exp.assemble({t: {"error": "fixture"} for t in exp.plan()})
+    report = exp.assemble({t: {"error": "fixture"} for t in exp.plan()}, {})
     assert report["status"] == "INVALIDADA"
     assert report["selection"] == {} and len(report["failures"]) == 126
+
+
+def test_regime_first_eligible_day_and_threshold_ties() -> None:
+    prices = np.full((94, 2), 100.0)
+    prices[90:, 0] = 101
+    labels, limits = exp.regime_labels(prices, 0, (0.0, 0.0))
+    assert labels[0][:91] == labels[1][:91] == ["indisponivel"] * 91
+    assert labels[0][91] == "alta_vol_alta"
+    assert labels[1][91] == "baixa_vol_baixa"
+    assert limits == (0.0, 0.0)
+    assert exp.regime_labels(prices[:30], 0)[1] == (None, None)
+    prices[40, 0] = np.nan
+    with_gap, _ = exp.regime_labels(prices, 91, (0.0, None))
+    assert with_gap == [["indisponivel"] * 3] * 2
+
+
+def test_regimes_are_causal_and_val_uses_only_is_threshold() -> None:
+    rng = np.random.default_rng(31)
+    prices = 100 * np.cumprod(1 + rng.normal(0.001, 0.01, (180, 2)), axis=0)
+    start, cut = 100, 143
+    base, frozen = exp.regime_labels(prices, start)
+    changed = prices.copy()
+    changed[cut:] *= np.linspace(1.4, 8, len(prices) - cut)[:, None]
+    perturbed, _ = exp.regime_labels(changed, start)
+    assert any(a != b for a, b in zip(base, perturbed, strict=True))
+    assert all(
+        a[: cut - start + 1] == b[: cut - start + 1]
+        for a, b in zip(base, perturbed, strict=True)
+    )
+    for col, median in enumerate(frozen):
+        expected = []
+        for i in range(start, len(prices)):
+            window = prices[i - 31 : i, col]
+            expected.append(np.std(window[1:] / window[:-1] - 1, ddof=1) * np.sqrt(365))
+        assert median == pytest.approx(np.median(expected))
+    val, limits = exp.regime_labels(changed, cut, frozen)
+    assert limits == frozen
+    prefix, _ = exp.regime_labels(changed[: cut + 1], cut, frozen)
+    assert prefix == [[column[0]] for column in val]
+
+
+def test_regime_metrics_group_disconnected_days_without_rebuilding_equity() -> None:
+    rows = exp.regime_metrics(
+        [0.03, 0.8, -0.01], ["alta_vol_alta", "indisponivel", "alta_vol_alta"]
+    )
+    keyed = {row["regime"]: row for row in rows}
+    assert keyed["alta_vol_alta"]["observations"] == 2
+    assert keyed["alta_vol_alta"]["mean_daily_return"] == pytest.approx(0.01)
+    assert keyed["alta_vol_alta"]["daily_sortino"] == pytest.approx(np.sqrt(2))
+    assert keyed["indisponivel"]["observations"] == 1
+    assert keyed["indisponivel"]["mean_daily_return"] is None
+    assert keyed["baixa_vol_baixa"]["daily_sharpe"] is None

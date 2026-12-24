@@ -1,6 +1,7 @@
 """EXP-001. Avaliação de um bloco isolado e seleção exclusiva no VAL."""
 
 from datetime import date
+from math import isfinite, sqrt
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -13,6 +14,8 @@ from quantlab.inference import selection_diagnostics
 from quantlab.ingest import SYMBOLS
 from quantlab.metrics import (
     daily_returns,
+    daily_sharpe,
+    daily_volatility,
     operations,
     performance,
     profit_concentration,
@@ -35,6 +38,88 @@ class Block(NamedTuple):
     first: date
     opens: Matrix
     closes: Matrix
+
+
+REGIMES = (
+    "alta_vol_alta",
+    "alta_vol_baixa",
+    "baixa_vol_alta",
+    "baixa_vol_baixa",
+    "indisponivel",
+)
+
+
+def regime_labels(
+    closes: Matrix, start: int, frozen: tuple[float | None, ...] | None = None
+) -> tuple[list[list[str]], tuple[float | None, ...]]:
+    """Rotula o retorno do dia i com fechamentos até i-1. None calibra o IS."""
+    if closes.ndim != 2 or not 0 <= start <= len(closes):
+        raise ValueError("Matriz ou início inválido para regimes")
+    if frozen is not None and len(frozen) != closes.shape[1]:
+        raise ValueError("Esperado um limiar por ativo")
+    labels: list[list[str]] = []
+    medians: list[float | None] = []
+    for col, series in enumerate(closes.T):
+        history: list[float] = []
+        asset_labels = []
+        threshold = None if frozen is None else frozen[col]
+        for i in range(start, len(series)):
+            regime = "indisponivel"
+            window = series[max(0, i - 31) : i]
+            vol = None
+            if len(window) == 31 and np.isfinite(window).all() and (window > 0).all():
+                with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                    returns = window[1:] / window[:-1] - 1
+                    if np.isfinite(returns).all():
+                        value = float(np.std(returns, ddof=1)) * sqrt(365)
+                        if isfinite(value):
+                            vol = value
+            if frozen is None and vol is not None:
+                history.append(vol)
+                threshold = float(np.median(history))
+            trend = series[max(0, i - 91) : i]
+            if (
+                vol is not None
+                and threshold is not None
+                and len(trend) == 91
+                and np.isfinite(trend).all()
+                and (trend > 0).all()
+            ):
+                direction = "alta" if trend[-1] > trend[0] else "baixa"
+                level = "alta" if vol > threshold else "baixa"
+                regime = f"{direction}_vol_{level}"
+            asset_labels.append(regime)
+        labels.append(asset_labels)
+        medians.append(threshold)
+    return labels, tuple(medians)
+
+
+def regime_metrics(returns: list[float], labels: list[str]) -> list[Row]:
+    grouped: dict[str, list[float]] = {regime: [] for regime in REGIMES}
+    for value, regime in zip(returns, labels, strict=True):
+        grouped[regime].append(value)
+    rows = []
+    for regime, group in grouped.items():
+        mean = vol = sharpe = sortino = None
+        if group and regime != "indisponivel":
+            sample = np.asarray(group, dtype=float)
+            mean = float(sample.mean())
+            vol = daily_volatility(sample)
+            sharpe = daily_sharpe(sample)
+            downside = sqrt(float(np.mean(np.minimum(sample, 0.0) ** 2)))
+            if downside:
+                sortino = mean / downside
+        rows.append(
+            {
+                "regime": regime,
+                "observations": len(group),
+                "mean_daily_return": mean,
+                "daily_volatility": vol,
+                "daily_sharpe": sharpe,
+                "daily_sortino": sortino,
+            }
+        )
+    return rows
 
 
 def label(config: Configuration) -> str:
@@ -159,11 +244,12 @@ def select(scores: dict[str, Row]) -> dict[str, str | None]:
     return chosen
 
 
-def assemble(results: dict[Trial, Row]) -> Row:
+def assemble(results: dict[Trial, Row], regimes: dict[str, list[list[str]]]) -> Row:
     """Redução em ordem fixa. Qualquer falha de integridade invalida a seleção."""
     names = [label(c) for c in GRID]
     records: list[Row] = []
     failures: list[Row] = []
+    diagnostics_by_regime: list[Row] = []
     indexed: dict[tuple[str, str, str, str], Row] = {}
     for trial in plan():
         part = results[trial]
@@ -176,8 +262,16 @@ def assemble(results: dict[Trial, Row]) -> Row:
             records.append(
                 {**trial.parameters(), "scope": scope, **part[scope]["metrics"]}
             )
+        for col, scope in enumerate(SYMBOLS):
+            diagnostics_by_regime.extend(
+                {**trial.parameters(), "scope": scope, **row}
+                for row in regime_metrics(
+                    part[scope]["returns"], regimes[trial.block][col]
+                )
+            )
     report: Row = {
         "records": records,
+        "regimes": diagnostics_by_regime,
         "failures": failures,
         "selection": {},
         "status": "INVALIDADA" if failures else "CONCLUÍDA",
