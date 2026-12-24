@@ -1,0 +1,176 @@
+import csv
+import json
+from datetime import date, timedelta
+from io import StringIO
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from quantlab import experiment as exp
+from quantlab import is_val as cli
+from quantlab.hypotheses import GRID
+from quantlab.ingest import FIELDS, FIRST_DAY, STOP, SYMBOLS, sha256
+from quantlab.synthetic import WARMUP_DAYS, synthetic_prices
+
+
+def synthetic_csv() -> bytes:
+    stream = StringIO()
+    out = csv.writer(stream)
+    out.writerow(FIELDS)
+    for i in range((STOP - FIRST_DAY).days):
+        day = FIRST_DAY + timedelta(days=i)
+        out.writerow(
+            [
+                f"{day}T00:00:00+00:00",
+                100 + i,
+                102 + i,
+                99 + i,
+                101 + i,
+                5,
+                f"{day}T23:59:59.999+00:00",
+                500,
+                2,
+                1,
+                100,
+                0,
+            ]
+        )
+    return stream.getvalue().encode()
+
+
+def test_offline_boundaries_and_integrity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = synthetic_csv()
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    folder = tmp_path / "data" / "binance-vision"
+    folder.mkdir(parents=True)
+    for symbol in SYMBOLS:
+        (folder / symbol).write_bytes(raw)
+    manifest = json.dumps(
+        {
+            "first_eligible_is_day_utc": "2018-01-25",
+            "symbols": {
+                s: {
+                    "normalized_path": s,
+                    "normalized_sha256": sha256(raw),
+                    "archives": [],
+                }
+                for s in SYMBOLS
+            },
+        }
+    ).encode()
+    (tmp_path / "binance-vision-manifest.json").write_bytes(manifest)
+    monkeypatch.setattr(cli, "MANIFEST", sha256(manifest))
+    blocks = cli.load_blocks()
+    assert set(blocks) == {"IS", "VAL"}
+    assert len(blocks["IS"].opens) == 1802 + WARMUP_DAYS
+    assert len(blocks["VAL"].opens) == 731 + WARMUP_DAYS
+    np.testing.assert_array_equal(
+        blocks["IS"].closes[-WARMUP_DAYS:], blocks["VAL"].closes[:WARMUP_DAYS]
+    )
+    assert blocks["VAL"].opens[WARMUP_DAYS, 0] == 100 + 1963
+    for bad in (
+        raw.replace(b"2017-08-18", b"2017-08-17"),
+        raw + b"invalid\n",
+        raw.splitlines(keepends=True)[0],
+    ):
+        with pytest.raises(ValueError):
+            cli._prices(bad)
+    (folder / SYMBOLS[0]).write_bytes(raw + b"x")
+    with pytest.raises(ValueError, match="SHA-256"):
+        cli.load_blocks()
+    (tmp_path / "binance-vision-manifest.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="Manifesto"):
+        cli.load_blocks()
+
+
+def test_selection_ties_negative_and_na() -> None:
+    names = [exp.label(c) for c in GRID]
+    scores: dict[str, exp.Row] = {
+        k: {"sharpe": -1.0, "annual_turnover": 2.0} for k in names
+    }
+    scores[names[1]]["annual_turnover"] = 1.0
+    scores[names[-1]]["sharpe"] = -0.5
+    assert exp.select(scores) == {"H1": names[1], "H2": names[-1]}
+    for key in names[:5]:
+        scores[key]["sharpe"] = None
+    scores[names[-1]]["sharpe"] = -1.0
+    assert exp.select(scores) == {"H1": None, "H2": names[5]}
+
+
+def test_synthetic_plan_ledger_and_resume(tmp_path: Path) -> None:
+    rng = np.random.default_rng(21)
+    blocks = {
+        k: exp.Block(
+            date(year, 1, 1),
+            *synthetic_prices(rng.normal(0.001, 0.025, (WARMUP_DAYS + 35, 2))),
+        )
+        for k, year in (("IS", 2000), ("VAL", 2001))
+    }
+    assert len(exp.plan()) == 126
+    path = tmp_path / "trials.csv"
+    output = tmp_path / "is-val.json"
+    info = {"commit": "fixture", "version": "fixture"}
+    with cli.writer(path) as stream:
+        ledger = cli.Ledger(stream, info)
+        uid = ledger.log("TEST")
+        assert cli.run(blocks, output, ledger, uid, 2, False) == 0
+    report = json.loads(output.read_bytes())
+    assert len(report["records"]) == 378 and not report["failures"]
+    assert set(report["selection"]) == {"H1", "H2"}
+    rows = report["records"]
+    assert any(r["total_return"] < 0 for r in rows)
+    assert all(
+        r["initial_equity"] == (10000 if r["scope"] == "basket" else 5000) for r in rows
+    )
+    assert all(r["fee_bps"] == (20 if r["mode"] == "stress" else 10) for r in rows)
+    assert all(r["delay"] == (2 if r["mode"] == "delay" else 1) for r in rows)
+    for family, winner in report["selection"].items():
+        choices = [
+            r
+            for r in rows
+            if r["block"] == "VAL"
+            and r["scope"] == "basket"
+            and r["name"].startswith(family)
+            and r["mode"] == "base"
+        ]
+        assert all(r["IS+VAL_n_raw"] == r["VAL_n_raw"] == 15 for r in choices)
+        best = min(
+            (r for r in choices if r["sharpe"] is not None),
+            key=lambda r: (-r["sharpe"], r["annual_turnover"]),
+        )
+        assert best["name"] == winner and best["selected_in_val"]
+        assert best["delta_total_return_cash"] == best["total_return"]
+    with output.with_suffix(".csv").open(encoding="utf8", newline="") as stream_csv:
+        assert len(list(csv.DictReader(stream_csv))) == 378
+    saved = path.read_bytes()
+    with cli.writer(path) as stream:
+        ledger = cli.Ledger(stream, info)
+        starts = set()
+        for e in ledger.events:
+            if e["status"] == "START":
+                starts.add(e["event_id"])
+            if e["status"] == "RESULT":
+                assert e["parent_id"] in starts
+        assert len(starts) == 126
+        assert cli.run(blocks, output, ledger, uid, 1, True) == 0
+        assert report == json.loads(output.read_bytes())
+        with pytest.raises(ValueError, match="incompatível"):
+            cli.run(
+                blocks, output, cli.Ledger(stream, {"commit": "other"}), uid, 1, True
+            )
+        checkpoint = tmp_path / "is-val.json.checkpoints" / "000.json"
+        record = json.loads(checkpoint.read_bytes())
+        record["result"] = {}
+        checkpoint.write_text(json.dumps(record), encoding="utf8")
+        with pytest.raises(ValueError, match="Checkpoint"):
+            cli.run(blocks, output, ledger, uid, 1, True)
+    assert path.read_bytes().startswith(saved)
+
+
+def test_no_selection_on_integrity_failure() -> None:
+    report = exp.assemble({t: {"error": "fixture"} for t in exp.plan()})
+    assert report["status"] == "INVALIDADA"
+    assert report["selection"] == {} and len(report["failures"]) == 126

@@ -1,0 +1,231 @@
+"""EXP-001. Avaliação de um bloco isolado e seleção exclusiva no VAL."""
+
+from datetime import date
+from typing import Any, NamedTuple
+
+import numpy as np
+import vectorbt as vbt
+
+from quantlab.baselines import PASSIVE_WEIGHTS, comparable_exposure, execute_baseline
+from quantlab.execution import Matrix, _cost_rates, final_liquidation_value
+from quantlab.hypotheses import GRID, Configuration, execute_hypothesis
+from quantlab.inference import selection_diagnostics
+from quantlab.ingest import SYMBOLS
+from quantlab.metrics import (
+    daily_returns,
+    operations,
+    performance,
+    profit_concentration,
+)
+from quantlab.synthetic import WARMUP_DAYS
+from quantlab.validate_synthetic import CAPITAL
+
+type Row = dict[str, Any]
+SCOPES = ("basket", *SYMBOLS)
+MODES = {"base": (False, 1), "stress": (True, 1), "delay": (False, 2)}
+BASELINES: dict[str, float | None] = {
+    "cash": None,
+    "hold": None,
+    "quarterly": None,
+    **{f"passive_{w}": w for w in PASSIVE_WEIGHTS},
+}
+
+
+class Block(NamedTuple):
+    first: date
+    opens: Matrix
+    closes: Matrix
+
+
+def label(config: Configuration) -> str:
+    target = config.volatility_target
+    return (
+        f"H1_{config.lookback}" if target is None else f"H2_{config.lookback}_{target}"
+    )
+
+
+class Trial(NamedTuple):
+    block: str
+    mode: str
+    name: str
+    config: Configuration | None
+
+    def parameters(self) -> Row:
+        stress, delay = MODES[self.mode]
+        fee, slip = _cost_rates(stress)
+        return {
+            "block": self.block,
+            "mode": self.mode,
+            "name": self.name,
+            "configuration": self.config._asdict() if self.config else None,
+            "exposure": BASELINES.get(self.name),
+            "fee_bps": round(fee * 10000),
+            "slippage_bps": round(slip * 10000),
+            "delay": delay,
+        }
+
+
+def plan() -> list[Trial]:
+    variants: list[tuple[str, Configuration | None]] = [
+        (name, None) for name in BASELINES
+    ]
+    variants.extend((label(c), c) for c in GRID)
+    return [
+        Trial(block, mode, name, config)
+        for block in ("IS", "VAL")
+        for mode in MODES
+        for name, config in variants
+    ]
+
+
+def _measure(pf: vbt.Portfolio, opens: Matrix, sleeve: int | None, stress: bool) -> Row:
+    values = np.asarray(pf.value(), dtype=float).reshape(len(opens), -1)
+    initial = np.asarray(pf.init_cash, dtype=float).reshape(-1)
+    if sleeve is None:
+        equity = np.r_[initial.sum(), values[WARMUP_DAYS:].sum(axis=1)]
+    else:
+        equity = np.r_[initial[sleeve], values[WARMUP_DAYS:, sleeve]]
+    if pf.cash_sharing:
+        fee, slip = _cost_rates(stress)
+        marked = float((pf.assets().to_numpy()[-1] * pf.close.to_numpy()[-1]).sum())
+        liquidated = float(equity[-1]) - marked * (1 - (1 - fee) * (1 - slip))
+    else:
+        proceeds = final_liquidation_value(pf, stress=stress)
+        liquidated = float(proceeds.sum() if sleeve is None else proceeds[sleeve])
+    trades = operations(pf, opens, start=WARMUP_DAYS, sleeve=sleeve)
+    metrics = dict(
+        performance(equity)._asdict(),
+        days=len(equity) - 1,
+        initial_equity=float(equity[0]),
+        final_equity=float(equity[-1]),
+        liquidated_equity=liquidated,
+        annual_turnover=trades.annual_turnover,
+        fills=trades.fills,
+        fills_per_day=trades.fills_per_day,
+        mean_exposure=trades.mean_close_exposure,
+        fees=trades.fees,
+        slippage=trades.slippage,
+        total_costs=trades.total_costs,
+        closed_concentration=profit_concentration(trades.closed),
+        open_concentration=profit_concentration(trades.still_open),
+    )
+    return {"metrics": metrics, "returns": daily_returns(equity).tolist()}
+
+
+def evaluate(trial: Trial, data: Block) -> Row:
+    stress, delay = MODES[trial.mode]
+    first, opens, closes = data
+    rows: Row = {}
+    if trial.config:
+        pf, _, _ = execute_hypothesis(
+            opens, closes, trial.config, capital=CAPITAL, stress=stress, delay=delay
+        )
+        for scope, col in zip(SCOPES, (None, 0, 1), strict=True):
+            rows[scope] = _measure(pf, opens, col, stress)
+    else:
+        weight = BASELINES[trial.name]
+        for scope, columns in zip(
+            SCOPES, (slice(None), slice(0, 1), slice(1, 2)), strict=True
+        ):
+            selected = opens[:, columns]
+            pf = execute_baseline(
+                selected,
+                closes[:, columns],
+                first,
+                "passive" if weight is not None else trial.name,
+                exposure=weight,
+                capital=CAPITAL if scope == "basket" else CAPITAL / 2,
+                stress=stress,
+                delay=delay,
+            )
+            rows[scope] = _measure(pf, selected, None, stress)
+    return rows
+
+
+def select(scores: dict[str, Row]) -> dict[str, str | None]:
+    """A ordem estável de min preserva a ordem da grade no segundo desempate."""
+    chosen: dict[str, str | None] = {}
+    for family in ("H1", "H2"):
+        eligible = [
+            label(c)
+            for c in GRID
+            if label(c).startswith(family) and scores[label(c)]["sharpe"] is not None
+        ]
+        chosen[family] = min(
+            eligible,
+            key=lambda key: (-scores[key]["sharpe"], scores[key]["annual_turnover"]),
+            default=None,
+        )
+    return chosen
+
+
+def assemble(results: dict[Trial, Row]) -> Row:
+    """Redução em ordem fixa. Qualquer falha de integridade invalida a seleção."""
+    names = [label(c) for c in GRID]
+    records: list[Row] = []
+    failures: list[Row] = []
+    indexed: dict[tuple[str, str, str, str], Row] = {}
+    for trial in plan():
+        part = results[trial]
+        if "error" in part:
+            failures.append({**trial.parameters(), "error": part["error"]})
+            continue
+        for scope in SCOPES:
+            key = (trial.block, trial.mode, trial.name, scope)
+            indexed[key] = part[scope]
+            records.append(
+                {**trial.parameters(), "scope": scope, **part[scope]["metrics"]}
+            )
+    report: Row = {
+        "records": records,
+        "failures": failures,
+        "selection": {},
+        "status": "INVALIDADA" if failures else "CONCLUÍDA",
+    }
+    if failures:
+        return report
+    scores = {name: indexed["VAL", "base", name, "basket"]["metrics"] for name in names}
+    chosen = select(scores)
+    report["selection"] = chosen
+    if None in chosen.values():
+        report["status"] = "INCONCLUSIVA"
+    for row in records:
+        name, scope, mode, block = row["name"], row["scope"], row["mode"], row["block"]
+        if name not in names:
+            continue
+        row["selected_in_val"] = name in chosen.values()
+        weight = comparable_exposure(
+            indexed["VAL", "base", name, scope]["metrics"]["mean_exposure"]
+        )
+        row["comparable"] = f"passive_{weight}"
+        for baseline in BASELINES:
+            other = indexed[block, mode, baseline, scope]["metrics"]
+            for metric in ("total_return", "sharpe"):
+                a, b = row[metric], other[metric]
+                row[f"delta_{metric}_{baseline}"] = (
+                    None if a is None or b is None else a - b
+                )
+    # Tentativas da carteira, sem contar sleeves ou cenários como novas candidatas.
+    for mode in MODES:
+        matrices = [
+            np.column_stack([indexed[b, mode, n, "basket"]["returns"] for n in names])
+            for b in ("IS", "VAL")
+        ]
+        for i, name in enumerate(names):
+            diagnostics = selection_diagnostics(matrices[0], matrices[1], i)
+            target = next(
+                row
+                for row in records
+                if row["block"] == "VAL"
+                and row["scope"] == "basket"
+                and row["mode"] == mode
+                and row["name"] == name
+            )
+            for window, diagnostic in diagnostics.items():
+                target.update(
+                    {
+                        f"{window}_{key}": value
+                        for key, value in diagnostic._asdict().items()
+                    }
+                )
+    return report
