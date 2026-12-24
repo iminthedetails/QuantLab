@@ -4,9 +4,9 @@ import argparse
 import csv
 import json
 import os
-import subprocess
 import sys
 from datetime import UTC, date, datetime
+from getpass import getuser
 from importlib.metadata import version
 from io import StringIO
 from pathlib import Path
@@ -214,7 +214,7 @@ def open_once(
     raw = (vault / "raw.json").read_bytes()
     manifest = json.loads(raw)
     if sha256(raw) != expected or manifest["identity"] != identity:
-        raise ValueError("Manifesto ou custodiante divergente")
+        raise ValueError("Manifesto ou identidade operacional divergente")
     if prior.shape != (WARMUP_DAYS, 2, 2):
         raise ValueError("Aquecimento inválido")
     reserve(
@@ -235,6 +235,7 @@ def open_once(
         dataset_sha256=dataset,
         raw_sha256=expected,
         custody="LACRE NÃO COMPROVADO",
+        independent_custody=False,
         use="Somente avaliação retrospectiva virtual",
     )
     _publish_csv(vault / "metrics.csv", report["records"])
@@ -249,32 +250,17 @@ def open_once(
     )
 
 
-def custodian(vault: Path) -> str:
-    if (
-        sys.platform != "win32"
-        or vault.resolve() != vault
-        or vault.is_relative_to(ROOT)
-        or not vault.is_dir()
-    ):
-        raise ValueError("Exigido diretório externo no perfil Windows do custodiante")
-    # A ACL deve permitir acesso apenas ao SID atual e ao sistema.
-    script = """
-    $ErrorActionPreference='Stop'
-    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $folder=Join-Path ([Environment]::GetFolderPath('UserProfile')) 'QuantLab-EXP-001-HR'
-    if ($folder -ne $env:QUANTLAB_HR_VAULT) {exit 1}
-    $acl=Get-Acl -LiteralPath $folder
-    if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid) {exit 1}
-    foreach ($rule in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($sid,'S-1-5-18')) {exit 1}
-    }
-    Write-Output $sid
-    """
-    return subprocess.check_output(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        text=True,
-        env={**os.environ, "QUANTLAB_HR_VAULT": str(vault)},
-    ).strip()
+def vault_directory(*, create: bool) -> Path:
+    """Separa os dados do HR da árvore do projeto e recusa redirecionamentos."""
+    profile = Path.home().resolve()
+    vault = profile / VAULT_NAME
+    if vault.resolve() != vault or vault.is_relative_to(ROOT.resolve()):
+        raise ValueError("Diretório do HR deve estar segregado da árvore do projeto")
+    if create:
+        vault.mkdir(exist_ok=True)
+    if not vault.is_dir():
+        raise ValueError("Diretório segregado do HR indisponível")
+    return vault
 
 
 def main() -> None:
@@ -286,14 +272,15 @@ def main() -> None:
     if (args.action == "open") != bool(args.manifest_sha256):
         parser.error("--manifest-sha256 é exclusivo e obrigatório na abertura")
     plan = preflight(args.commit)
-    vault = Path.home() / VAULT_NAME
-    sid = custodian(vault)
+    vault = vault_directory(create=args.action == "collect")
     identity = {
         "experiment": "EXP-001",
         "block": "HR",
         "commit": args.commit,
         "plan_sha256": sha256(encoded(plan)),
-        "custodian_sid": sid,
+        "operator": getuser(),
+        "independent_custody": False,
+        "seal_verified": False,
         "engine": "VectorBT",
         "engine_version": version("vectorbt"),
         "seed": SEED,

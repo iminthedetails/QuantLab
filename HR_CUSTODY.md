@@ -1,10 +1,10 @@
 # EXP-001 · Plano e custódia do HR retrospectivo
 
-**Preparação F03.7. Lacre não comprovado.** O HR é retrospectivo e público. O histórico conhecido da F01.1 inclui listagem de nomes de arquivo. A pessoa responsável pela custódia registra a situação real do isolamento, inclusive exposições anteriores. Uma ACL local e um hash permitem verificar controles e alterações. O proprietário ainda pode copiar ou remover arquivos. A unicidade global depende de um único custodiante e da preservação externa da trilha.
+**F03.7B. Custódia independente ausente e lacre não comprovado.** A conta atual opera a coleta e a abertura. O diretório próprio separa os arquivos do HR da árvore de calibração. A mesma conta pode acessar ambos. O HR é retrospectivo e público. O histórico conhecido da F01.1 inclui listagem de nomes de arquivo.
 
 ## Plano anterior à abertura
 
-O commit da F03.7 vincula [plano legível por máquina](HR_PLAN.json), executor, parser, pré-registro corrigido, adendos, dependências e protocolo. Fixar o hash completo desse commit em registro externo antes da coleta. A referência IS/VAL é o executor aa8e794. O plano registra hashes dos bytes do ledger e dos três relatórios na conclusão do lote, o ID do evento final, as medianas do IS e as passivas do VAL por ativo e cesto. A correção de “estritamente positiva” aplica a seção 7 do protocolo.
+O commit da F03.7B vincula [plano legível por máquina](HR_PLAN.json), executor, parser, pré-registro corrigido, adendos, dependências e protocolo. Fixar o hash completo desse commit em registro externo antes da coleta. A referência IS/VAL é o executor aa8e794. O plano registra hashes dos bytes do ledger e dos três relatórios na conclusão do lote, o ID do evento final, as medianas do IS e as passivas do VAL por ativo e cesto. A correção de “estritamente positiva” aplica a seção 7 do protocolo.
 
 | Papel | Configuração | Passiva do cesto | BTC | ETH |
 |---|---|---:|---:|---:|
@@ -23,39 +23,27 @@ O commit da F03.7 vincula [plano legível por máquina](HR_PLAN.json), executor,
 
 ## Responsabilidades e autorização
 
-O responsável pelo projeto deve registrar antes da coleta o custodiante designado, conta e máquina dedicadas, revisão manual das operações, estado dos portões mecânicos, autorização e commit. O custodiante mantém arquivos, manifestos, hashes e log em ambiente Windows separado, fora do acesso dos agentes e da conta de calibração. Restringir o compartilhamento e a sincronização. Guardar em registro externo protegido a autorização, SID, data UTC, finalidade, hash do plano, hash bruto impresso pela coleta, hashes dos relatórios e cópia da trilha. Registrar também acessos manuais, falhas e exposições. Um incidente requer interrupção, preservação e revisão de contaminação. Abertura em outra cópia, remoção das travas ou repetição após falha violam o plano.
+O responsável pelo projeto registra a revisão manual das operações, o estado dos portões mecânicos, a autorização, o commit e a situação da custódia. Guardar o SHA-256 impresso na coleta com esse registro e preservar a trilha de acessos, incluindo falhas e exposições anteriores. A autorização cobre uma abertura única. Após a criação da trava de abertura, preservar os arquivos e registrar eventual falha para revisão. A proibição de repetir o lote ou recalibrar permanece aplicável.
 
-## PowerShell futuro na conta dedicada
+## PowerShell no ambiente atual
 
-Usar uma cópia Git local do projeto em checkout destacado do commit informado na entrega. Instalar CPython 3.13.17 x64 e preparar uma pasta de wheels conferidos. Disponibilizar somente os dois CSVs normalizados até 2024 previstos no manifesto, pelos caminhos relativos originais em data/binance-vision/normalized. A revisão de IS/VAL continua referenciada pelos hashes do plano. A árvore F03.7 é dedicada ao HR. A versão original de IS/VAL permanece no commit indicado no plano.
+Usar a raiz do projeto, a conta atual e a venv existente. O executor confere o commit, o plano, as versões instaladas e os hashes dos CSVs de aquecimento de IS/VAL. A coleta cria o diretório QuantLab-EXP-001-HR no perfil do usuário, fora do projeto, e verifica os arquivos compactados por SHA-256.
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$commit = Read-Host 'Hash completo autorizado da F03.7'
-git switch --detach $commit
-if ($LASTEXITCODE -ne 0) { throw 'Checkout inválido' }
-py -3.13 -m venv .venv
-if ($LASTEXITCODE -ne 0) { throw 'Falha na criação da venv' }
-.\.venv\Scripts\python.exe -m pip install --no-index --find-links .\wheels -r requirements-dev.txt
-if ($LASTEXITCODE -ne 0) { throw 'Dependências inválidas' }
 $env:PYTHONPATH = 'src'
-$vault = Join-Path $env:USERPROFILE 'QuantLab-EXP-001-HR'
-$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-New-Item -ItemType Directory -Path $vault -ErrorAction Stop
-icacls $vault /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
-if ($LASTEXITCODE -ne 0) { throw 'Falha na ACL' }
+$commit = Read-Host 'Hash completo autorizado da F03.7B'
 .\.venv\Scripts\python.exe -m quantlab.hr collect --commit $commit
 if ($LASTEXITCODE -ne 0) { throw 'Coleta interrompida' }
 ```
 
-A coleta baixa arquivos compactados e verifica SHA-256 sem descompactar. O custodiante arquiva o hash impresso fora do diretório local. Encerrar a conectividade da máquina antes da abertura. Confirmar no registro externo que o lote é único e está autorizado. A sessão seguinte parte da mesma raiz, com a mesma conta e checkout.
+Guardar o SHA-256 impresso e usar a mesma conta e o mesmo commit para a abertura. O comando de abertura usa somente arquivos locais.
 
 ```powershell
 $env:PYTHONPATH = 'src'
-$commit = Read-Host 'Hash completo autorizado da F03.7'
-$digest = Read-Host 'SHA-256 da coleta guardado pelo custodiante'
+$commit = Read-Host 'Hash completo autorizado da F03.7B'
+$digest = Read-Host 'SHA-256 registrado na coleta'
 .\.venv\Scripts\python.exe -m quantlab.hr open --commit $commit --manifest-sha256 $digest
 if ($LASTEXITCODE -ne 0) { throw 'Interromper e preservar evidências para revisão' }
 ```
 
-O diretório privado exige proprietário igual ao SID da conta, herança desativada e permissões de acesso restritas à conta e ao sistema. Os arquivos collection.lock e opening.lock têm criação exclusiva e persistente. A segunda trava é criada após verificar identidade e manifesto, antes de interpretar qualquer ZIP, e consome a abertura mesmo em caso de interrupção. A trilha local access.jsonl registra operações, horário UTC, conta, commit e hashes. O custodiante mantém raw.json, normalized.json, originais, CSVs, metrics.csv, regimes.csv e report.json nessa área. Conferir o evento COMPLETE e seus hashes antes de disponibilizar ao responsável somente o relatório autorizado.
+Os arquivos collection.lock e opening.lock têm criação exclusiva e persistente. A trava de abertura é criada após verificar identidade e manifesto, antes de interpretar os ZIPs, e consome a abertura mesmo em caso de interrupção. A trilha access.jsonl registra operações, horário UTC, operador, commit e hashes. Os arquivos brutos, manifestos, CSVs e relatórios ficam no diretório segregado. Conferir o evento COMPLETE e seus hashes antes de usar os resultados.

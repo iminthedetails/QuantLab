@@ -106,7 +106,7 @@ def test_single_open_and_synthetic_report(
     def audit(kind: str, details: Row) -> None:
         events.append(kind)
 
-    identity = {"custodian_sid": "fixture", "commit": "artificial"}
+    identity = {"operator": "fixture", "commit": "artificial"}
     digest = hr.collect(tmp_path, identity, audit)
     prior = np.full((WARMUP_DAYS, 2, 2), 100.0)
     with pytest.raises(ValueError, match="divergente"):
@@ -123,6 +123,8 @@ def test_single_open_and_synthetic_report(
     else:
         hr.open_once(tmp_path, identity, digest, prior, plan, audit)
         report = json.loads((tmp_path / "report.json").read_bytes())
+        assert report["independent_custody"] is False
+        assert report["custody"] == "LACRE NÃO COMPROVADO"
         assert set(report["decisions"]) == set(evaluation.SELECTED)
         assert len(report["records"]) == 29 * 3
         assert len(report["vol_matched_ex_post"]) == 18
@@ -136,3 +138,18 @@ def test_single_open_and_synthetic_report(
     with pytest.raises(FileExistsError):
         hr.open_once(tmp_path, identity, digest, prior, plan, audit)
     assert events.count("OPENED") == 1 and events.index("OPENED") < events.index("READ")
+
+
+def test_default_vault_uses_current_profile_outside_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    vault = tmp_path / hr.VAULT_NAME
+    with pytest.raises(ValueError, match="indisponível"):
+        hr.vault_directory(create=False)
+    assert not vault.exists()
+    assert hr.vault_directory(create=True) == vault
+    assert hr.vault_directory(create=False) == vault
+    monkeypatch.setattr(hr, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="segregado"):
+        hr.vault_directory(create=True)
