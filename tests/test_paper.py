@@ -115,3 +115,14 @@ def test_skip_stale_and_unconfirmed(
     row = paper.run("daily", path)
     assert row["missed_days"] == 2
     assert all(a["fills"] == [] for a in row["accounts"].values())
+
+
+def test_cli_custom_db_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "custom.sqlite3"
+    monkeypatch.setattr("sys.argv", ["quantlab-paper", "init", "--db", str(db_path)])
+    assert paper.main() == 0
+    assert db_path.is_file()
+    out = capsys.readouterr().out
+    assert "H1_50" in out and "10000.00" in out

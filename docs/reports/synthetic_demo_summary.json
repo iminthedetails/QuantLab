@@ -1,0 +1,495 @@
+{
+  "suite": "QuantLab Synthetic Validation Demo",
+  "seed": 20261213,
+  "initial_capital_usdt": 10000,
+  "null_paths_evaluated": 100,
+  "note": "All metrics are computed on deterministic stress regimes and zero-expected-return correlated synthetic paths (not historical Binance Vision returns).",
+  "deterministic_scenarios": {
+    "up": {
+      "H1_50": {
+        "total_return": 127.58527938788816,
+        "cagr": 1.6743757374015935,
+        "sharpe": 458.57002973201827,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.20235036883205584,
+        "fills": 2,
+        "mean_exposure": 1.0,
+        "total_costs": 14.982518730643868
+      },
+      "H2_50_0.2": {
+        "total_return": 126.79848186579017,
+        "cagr": 1.6710530123995637,
+        "sharpe": 386.0725698549769,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.5387945227851906,
+        "fills": 6,
+        "mean_exposure": 0.999375289955335,
+        "total_costs": 123.16105881968836
+      },
+      "Buy & Hold": {
+        "total_return": 127.58527938788819,
+        "cagr": 1.6743757374015935,
+        "sharpe": 458.57002973201816,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.20235036883205587,
+        "fills": 2,
+        "mean_exposure": 1.0,
+        "total_costs": 14.98251873064422
+      },
+      "Passive 75%": {
+        "total_return": 31.46118316366742,
+        "cagr": 1.023629294955801,
+        "sharpe": 812.7484613148157,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.30788325678518536,
+        "fills": 40,
+        "mean_exposure": 0.7707175320993196,
+        "total_costs": 114.67703150768739
+      },
+      "Passive 25%": {
+        "total_return": 2.4142033985712636,
+        "cagr": 0.2823873229000624,
+        "sharpe": 345.3353035898948,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.22516247874711756,
+        "fills": 40,
+        "mean_exposure": 0.27228772523099914,
+        "total_costs": 29.267320222175023
+      }
+    },
+    "down": {
+      "H1_50": {
+        "total_return": 0.0,
+        "cagr": 0.0,
+        "sharpe": null,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.0,
+        "fills": 0,
+        "mean_exposure": 0.0,
+        "total_costs": 0.0
+      },
+      "H2_50_0.2": {
+        "total_return": 0.0,
+        "cagr": 0.0,
+        "sharpe": null,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.0,
+        "fills": 0,
+        "mean_exposure": 0.0,
+        "total_costs": 0.0
+      },
+      "Buy & Hold": {
+        "total_return": -0.9842387288591976,
+        "cagr": -0.5685631816153175,
+        "sharpe": -390.00942293506785,
+        "sortino": -19.08210467283396,
+        "calmar": -0.5776679630096678,
+        "max_drawdown": 0.9842387288591976,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.2023503688320559,
+        "fills": 2,
+        "mean_exposure": 1.0,
+        "total_costs": 14.982518730644765
+      },
+      "Passive 75%": {
+        "total_return": -0.9620802686364679,
+        "cagr": -0.4845989577648002,
+        "sharpe": -725.5595306007531,
+        "sortino": -19.098357159465216,
+        "calmar": -0.5036990920223425,
+        "max_drawdown": 0.9620802686364679,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.3249856351527868,
+        "fills": 40,
+        "mean_exposure": 0.7279112342462425,
+        "total_costs": 14.82197917695836
+      },
+      "Passive 25%": {
+        "total_return": -0.6440500686851677,
+        "cagr": -0.18879129093822092,
+        "sharpe": -326.6875508901294,
+        "sortino": -19.07240514778364,
+        "calmar": -0.2931313885636866,
+        "max_drawdown": 0.6440500686851677,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.205397638699006,
+        "fills": 40,
+        "mean_exposure": 0.22944880167135032,
+        "total_costs": 10.82274043504591
+      }
+    },
+    "reversal": {
+      "H1_50": {
+        "total_return": 8.742752817439682,
+        "cagr": 0.5858429051828125,
+        "sharpe": 17.5108811519299,
+        "sortino": 75.30831776897182,
+        "calmar": 8.750300120291975,
+        "max_drawdown": 0.0669511784886373,
+        "longest_underwater_days": 901,
+        "annual_turnover": 0.40480181167334334,
+        "fills": 4,
+        "mean_exposure": 0.5138734739178691,
+        "total_costs": 161.29449203210578
+      },
+      "H2_50_0.2": {
+        "total_return": 8.681662853905271,
+        "cagr": 0.5838237256218396,
+        "sharpe": 17.484828831218994,
+        "sortino": 75.09445935516956,
+        "calmar": 8.719511474850185,
+        "max_drawdown": 0.06695601322456779,
+        "longest_underwater_days": 901,
+        "annual_turnover": 0.7412459656264779,
+        "fills": 8,
+        "mean_exposure": 0.5132487638732041,
+        "total_costs": 268.55561244715074
+      },
+      "Buy & Hold": {
+        "total_return": -0.007326390507958025,
+        "cagr": -0.0014883344571941315,
+        "sharpe": -0.00496510829403823,
+        "sortino": -0.007022576226712306,
+        "calmar": -0.0016446899724984866,
+        "max_drawdown": 0.9049331376011055,
+        "longest_underwater_days": 901,
+        "annual_turnover": 0.20235036883205587,
+        "fills": 2,
+        "mean_exposure": 1.0,
+        "total_costs": 14.98251873064422
+      },
+      "Passive 75%": {
+        "total_return": 0.10704427858545928,
+        "cagr": 0.020811935323126994,
+        "sharpe": 0.5928166790446222,
+        "sortino": 0.8655232010555934,
+        "calmar": 0.02583445811263925,
+        "max_drawdown": 0.8055882276448819,
+        "longest_underwater_days": 901,
+        "annual_turnover": 0.3142736370600491,
+        "fills": 40,
+        "mean_exposure": 0.7497284815602461,
+        "total_costs": 44.611058895866336
+      },
+      "Passive 25%": {
+        "total_return": 0.10003259384663643,
+        "cagr": 0.01949900778084514,
+        "sharpe": 1.6116391195422057,
+        "sortino": 2.4899230011903124,
+        "calmar": 0.0482037995521045,
+        "max_drawdown": 0.40451184267680507,
+        "longest_underwater_days": 901,
+        "annual_turnover": 0.21348073123029276,
+        "fills": 40,
+        "mean_exposure": 0.25127885244819886,
+        "total_costs": 20.870178607504794
+      }
+    },
+    "shocks": {
+      "H1_50": {
+        "total_return": -0.0029955052443807473,
+        "cagr": -0.0006074737225971972,
+        "sharpe": -0.6366556578215514,
+        "sortino": -0.6364788827419087,
+        "calmar": -0.20279507897265545,
+        "max_drawdown": 0.0029955052443807473,
+        "longest_underwater_days": 1751,
+        "annual_turnover": 0.40480181167334334,
+        "fills": 4,
+        "mean_exposure": 0.0005549389567147614,
+        "total_costs": 29.955052443806423
+      },
+      "H2_50_0.2": {
+        "total_return": 0.0,
+        "cagr": 0.0,
+        "sharpe": null,
+        "sortino": null,
+        "calmar": null,
+        "max_drawdown": 0.0,
+        "longest_underwater_days": 0,
+        "annual_turnover": 0.0,
+        "fills": 0,
+        "mean_exposure": 0.0,
+        "total_costs": 0.0
+      },
+      "Buy & Hold": {
+        "total_return": -0.20993549179456206,
+        "cagr": -0.04660850854117216,
+        "sharpe": -0.10740951862606206,
+        "sortino": -0.1316122133328979,
+        "calmar": -0.12397976791063547,
+        "max_drawdown": 0.37593640742066514,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.20235036883205584,
+        "fills": 2,
+        "mean_exposure": 1.0,
+        "total_costs": 14.982518730644387
+      },
+      "Passive 75%": {
+        "total_return": -0.15774540373717794,
+        "cagr": -0.03417519328584128,
+        "sharpe": -0.14750821171277187,
+        "sortino": -0.17323882920645162,
+        "calmar": -0.12102752687213353,
+        "max_drawdown": 0.282375375,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.1612147416824436,
+        "fills": 12,
+        "mean_exposure": 0.7476780883052103,
+        "total_costs": 11.829037371778968
+      },
+      "Passive 25%": {
+        "total_return": -0.05262123676113062,
+        "cagr": -0.010889526607797734,
+        "sharpe": -0.20757635911177397,
+        "sortino": -0.23097437898250656,
+        "calmar": -0.11569202811467973,
+        "max_drawdown": 0.09412512499999992,
+        "longest_underwater_days": 1802,
+        "annual_turnover": 0.05901863222263034,
+        "fills": 10,
+        "mean_exposure": 0.24789939649955434,
+        "total_costs": 4.337367611308171
+      }
+    }
+  },
+  "reversal_lookback_sensitivity_sharpe": {
+    "Base (15 bps, t+1)": {
+      "L=30": 18.09764812666953,
+      "L=50": 17.5108811519299,
+      "L=75": 16.797898447977946,
+      "L=110": 15.939413237846559,
+      "L=160": 14.804077917178985
+    },
+    "Stress (30 bps, t+1)": {
+      "L=30": 18.03671206128719,
+      "L=50": 17.453374983052765,
+      "L=75": 16.744331614434703,
+      "L=110": 15.890269501026287,
+      "L=160": 14.760272097116387
+    },
+    "Delay (15 bps, t+2)": {
+      "L=30": 18.01737001199721,
+      "L=50": 17.434756090958142,
+      "L=75": 16.726552453054484,
+      "L=110": 15.87344621220296,
+      "L=160": 14.744623384316776
+    }
+  },
+  "reversal_selection_diagnostics": {
+    "n_effective_full": 1.3438411485561692,
+    "IS+VAL": {
+      "n_raw": 15,
+      "n_eff": 1.3438411485561692,
+      "dsr_raw": 1.0,
+      "dsr_n15": 1.0,
+      "dsr_effective": 1.0
+    },
+    "VAL": {
+      "n_raw": 15,
+      "n_eff": 4.9095419073324855,
+      "dsr_raw": 0.0,
+      "dsr_n15": 0.0,
+      "dsr_effective": 0.0
+    }
+  },
+  "reversal_bootstrap_h1_50_vs_hold": {
+    "20": {
+      "difference": 17.515846260223938,
+      "lower": 15.262731937574266,
+      "upper": 19.264705793037013,
+      "valid_replicates": 2000
+    },
+    "40": {
+      "difference": 17.515846260223938,
+      "lower": 15.006388022261318,
+      "upper": 19.659738196206153,
+      "valid_replicates": 2000
+    },
+    "60": {
+      "difference": 17.515846260223938,
+      "lower": 15.089918185668566,
+      "upper": 20.117117336052512,
+      "valid_replicates": 2000
+    }
+  },
+  "null_gate_summary": {
+    "H1_50": {
+      "paths": 100,
+      "mean_net_sharpe": -0.18218231022191683,
+      "median_net_sharpe": -0.19865431016322083,
+      "mean_cost_free_sharpe": -0.11464594048369232,
+      "mean_cost_drag_pct": -15.79370035697013,
+      "pct_negative_cost_drag": 100.0
+    },
+    "H2_50_0.2": {
+      "paths": 100,
+      "mean_net_sharpe": -0.1682562400924742,
+      "median_net_sharpe": -0.14810756463525904,
+      "mean_cost_free_sharpe": -0.0977165677318061,
+      "mean_cost_drag_pct": -4.226949513599693,
+      "pct_negative_cost_drag": 100.0
+    },
+    "Buy & Hold": {
+      "paths": 100,
+      "mean_net_sharpe": -0.012198606226582545,
+      "median_net_sharpe": -0.01762606522625148,
+      "mean_cost_free_sharpe": -0.011823951036379034,
+      "mean_cost_drag_pct": -0.14982518730640793,
+      "pct_negative_cost_drag": 100.0
+    }
+  },
+  "causal_regime_sample_medians": {
+    "BTC_synthetic": 0.7370684587597269,
+    "ETH_synthetic": 0.9604091924234412
+  },
+  "causal_regime_breakdown": {
+    "H1_50": [
+      {
+        "regime": "alta_vol_alta",
+        "observations": 269,
+        "mean_daily_return": -0.004038241677706389,
+        "daily_volatility": 0.03139095976781276,
+        "daily_sharpe": -0.12864346001446783,
+        "daily_sortino": -0.16385792781409156
+      },
+      {
+        "regime": "alta_vol_baixa",
+        "observations": 258,
+        "mean_daily_return": -0.0018326396402394125,
+        "daily_volatility": 0.03887891365975606,
+        "daily_sharpe": -0.04713711026695675,
+        "daily_sortino": -0.06730799014758777
+      },
+      {
+        "regime": "baixa_vol_alta",
+        "observations": 597,
+        "mean_daily_return": -0.0011633054636684481,
+        "daily_volatility": 0.016363723932799664,
+        "daily_sharpe": -0.07109050900918118,
+        "daily_sortino": -0.09071011961862782
+      },
+      {
+        "regime": "baixa_vol_baixa",
+        "observations": 678,
+        "mean_daily_return": -0.0003510675334290758,
+        "daily_volatility": 0.020586608756132538,
+        "daily_sharpe": -0.017053198882234374,
+        "daily_sortino": -0.023487946887987
+      },
+      {
+        "regime": "indisponivel",
+        "observations": 0,
+        "mean_daily_return": null,
+        "daily_volatility": null,
+        "daily_sharpe": null,
+        "daily_sortino": null
+      }
+    ],
+    "H2_50_0.2": [
+      {
+        "regime": "alta_vol_alta",
+        "observations": 269,
+        "mean_daily_return": -0.0009347978104790226,
+        "daily_volatility": 0.00728930107745243,
+        "daily_sharpe": -0.1282424474646243,
+        "daily_sortino": -0.1625226951694051
+      },
+      {
+        "regime": "alta_vol_baixa",
+        "observations": 258,
+        "mean_daily_return": -0.0003042022146859407,
+        "daily_volatility": 0.010630776966108637,
+        "daily_sharpe": -0.02861523815763891,
+        "daily_sortino": -0.04165115655893736
+      },
+      {
+        "regime": "baixa_vol_alta",
+        "observations": 597,
+        "mean_daily_return": -0.00026791132815346086,
+        "daily_volatility": 0.003622333854841053,
+        "daily_sharpe": -0.07396097071378771,
+        "daily_sortino": -0.09511460140016366
+      },
+      {
+        "regime": "baixa_vol_baixa",
+        "observations": 678,
+        "mean_daily_return": -0.00011142509592758188,
+        "daily_volatility": 0.005355805698537715,
+        "daily_sharpe": -0.020804544115184023,
+        "daily_sortino": -0.028026761365563816
+      },
+      {
+        "regime": "indisponivel",
+        "observations": 0,
+        "mean_daily_return": null,
+        "daily_volatility": null,
+        "daily_sharpe": null,
+        "daily_sortino": null
+      }
+    ],
+    "Buy & Hold": [
+      {
+        "regime": "alta_vol_alta",
+        "observations": 269,
+        "mean_daily_return": -0.004926461783386262,
+        "daily_volatility": 0.03982892916609138,
+        "daily_sharpe": -0.12369054068318858,
+        "daily_sortino": -0.16045355569245429
+      },
+      {
+        "regime": "alta_vol_baixa",
+        "observations": 258,
+        "mean_daily_return": -0.0028687034465488797,
+        "daily_volatility": 0.04238081187819179,
+        "daily_sharpe": -0.06768873269332176,
+        "daily_sortino": -0.09518885458020795
+      },
+      {
+        "regime": "baixa_vol_alta",
+        "observations": 597,
+        "mean_daily_return": -0.0012075370040408374,
+        "daily_volatility": 0.04136896530669422,
+        "daily_sharpe": -0.02918944177328595,
+        "daily_sortino": -0.04041462900680187
+      },
+      {
+        "regime": "baixa_vol_baixa",
+        "observations": 678,
+        "mean_daily_return": 0.0001197162426529855,
+        "daily_volatility": 0.0417829542351743,
+        "daily_sharpe": 0.002865193350837896,
+        "daily_sortino": 0.004080565285614729
+      },
+      {
+        "regime": "indisponivel",
+        "observations": 0,
+        "mean_daily_return": null,
+        "daily_volatility": null,
+        "daily_sharpe": null,
+        "daily_sortino": null
+      }
+    ]
+  }
+}

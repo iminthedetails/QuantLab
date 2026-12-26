@@ -4,11 +4,13 @@ import argparse
 import json
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from pathlib import Path
 from typing import Any, Literal
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -40,8 +42,19 @@ def _get(endpoint: str, **params: str | int) -> Any:
     url = "https://data-api.binance.vision/api/v3/" + endpoint
     if params:
         url += "?" + urlencode(params)
-    with urlopen(url, timeout=10) as response:
-        return json.loads(response.read(500_000))
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=10) as response:
+                return json.loads(response.read(500_000))
+        except (URLError, TimeoutError) as error:
+            if attempt == 2 or (
+                isinstance(error, HTTPError)
+                and error.code < 500
+                and error.code not in (408, 429)
+            ):
+                raise
+            time.sleep(2 ** (attempt + 1))
+    raise AssertionError("Retries exhausted")
 
 
 def _time() -> int:
@@ -248,8 +261,15 @@ def run(command: Literal["init", "daily", "report"], path: Path) -> Row:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("init", "daily", "report"))
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=DB,
+        help="Path to the SQLite paper-trading ledger (default: data/paper.sqlite3).",
+    )
+    args = parser.parse_args()
     try:
-        snapshot = run(parser.parse_args().command, DB)
+        snapshot = run(args.command, args.db)
     except (
         OSError,
         ValueError,
