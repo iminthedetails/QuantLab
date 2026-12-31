@@ -486,9 +486,134 @@ def test_rejects_invalid_cost_mode(stress: bool) -> None:
         execute_targets(prices, prices, prices * 0, initial_cash=INITIAL, stress=stress)
 
 
+def _decimal_reconcile_long_run(
+    portfolio: vbt.Portfolio,
+    opens: Matrix,
+    closes: Matrix,
+    decisions: Matrix,
+    effective: Matrix,
+    *,
+    delay: int,
+    stress: bool,
+) -> None:
+    cash = portfolio.cash().to_numpy()
+    units = portfolio.assets().to_numpy()
+    equity = portfolio.value().to_numpy()
+    orders = portfolio.orders.records_arr
+
+    assert np.all(cash >= 0)
+    assert np.all(units >= 0)
+    assert np.all(units * closes <= equity + CASH_TOL)
+
+    multiplier = 2 if stress else 1
+    fee_rate = Decimal(10 * multiplier) / Decimal(10_000)
+    friction = Decimal(5 * multiplier) / Decimal(10_000)
+    n_days, n_cols = opens.shape
+
+    # Tolerâncias compostas para 200 barras em float64 vs Decimal exato.
+    long_cash_tol = 1e-6
+    long_units_tol = 1e-9
+    long_rel_tol = 1e-9
+
+    for col in range(n_cols):
+        balance = Decimal(INITIAL)
+        position = Decimal(0)
+        fills = orders[orders["col"] == col]
+        fill_cursor = 0
+        accumulated_fees = Decimal(0)
+
+        for day in range(n_days):
+            signal_day = day - delay
+            if signal_day >= 0 and not np.isnan(decisions[signal_day, col]):
+                opening = Decimal(str(opens[day, col]))
+                weight = Decimal(str(decisions[signal_day, col]))
+                target = weight * (position + balance / opening)
+                if target != position:
+                    buying = target > position
+                    price = opening * (1 + friction if buying else 1 - friction)
+                    quantity = abs(target - position)
+                    if buying:
+                        quantity = min(quantity, balance / (price * (1 + fee_rate)))
+                    if quantity > 0:
+                        notional = quantity * price
+                        fee = notional * fee_rate
+                        accumulated_fees += fee
+                        balance += (-notional if buying else notional) - fee
+                        if balance < 0 and abs(balance) <= Decimal("1e-12"):
+                            balance = Decimal(0)
+                        position += quantity if buying else -quantity
+
+                        assert fill_cursor < len(fills)
+                        fill = fills[fill_cursor]
+                        fill_cursor += 1
+                        assert int(fill["idx"]) == day
+                        assert int(fill["side"]) == (0 if buying else 1)
+                        assert fill["size"] == pytest.approx(
+                            float(quantity), abs=long_units_tol, rel=long_rel_tol
+                        )
+                        assert fill["price"] == pytest.approx(
+                            float(price), abs=long_cash_tol, rel=long_rel_tol
+                        )
+                        assert fill["fees"] == pytest.approx(
+                            float(fee), abs=long_cash_tol, rel=long_rel_tol
+                        )
+
+            marked = balance + position * Decimal(str(closes[day, col]))
+            assert cash[day, col] == pytest.approx(
+                float(balance), abs=long_cash_tol, rel=long_rel_tol
+            )
+            assert units[day, col] == pytest.approx(
+                float(position), abs=long_units_tol, rel=long_rel_tol
+            )
+            assert equity[day, col] == pytest.approx(
+                float(marked), abs=long_cash_tol, rel=long_rel_tol
+            )
+            weight_close = (marked - balance) / marked
+            assert effective[day, col] == pytest.approx(
+                float(weight_close), abs=WEIGHT_TOL, rel=long_rel_tol
+            )
+
+        assert fill_cursor == len(fills)
+        assert float(fills["fees"].sum()) == pytest.approx(
+            float(accumulated_fees), abs=long_cash_tol, rel=long_rel_tol
+        )
+
+
+@pytest.mark.parametrize("stress", [False, True], ids=["base", "stress"])
+@pytest.mark.parametrize("delay", [1, 2], ids=["delay1", "delay2"])
+def test_long_scripted_adversarial_reconciliation(stress: bool, delay: int) -> None:
+    rng = np.random.default_rng(20261213)
+    n_days, n_cols = 200, 2
+
+    opens = np.empty((n_days, n_cols), dtype=float)
+    closes = np.empty((n_days, n_cols), dtype=float)
+    price = np.array([100.0, 50.0], dtype=float)
+    for day in range(n_days):
+        gap = rng.choice([-0.15, 0.0, 0.15], size=n_cols, p=[0.05, 0.90, 0.05])
+        intraday = rng.normal(0.0, 0.03, size=n_cols)
+        opens[day] = np.round(np.maximum(price * (1.0 + gap), 1.0), 4)
+        closes[day] = np.round(np.maximum(opens[day] * (1.0 + intraday), 1.0), 4)
+        price = closes[day]
+
+    # Sinais adversariais: NaN, saída total (0.0), alocação cheia (1.0)
+    # e alvos contínuos para exercitar a banda de 5 p.p. em sequência.
+    palette = np.array([np.nan, 0.0, 0.04, 0.05, 0.50, 0.54, 0.55, 0.95, 1.0])
+    targets = rng.choice(palette, size=(n_days, n_cols))
+
+    portfolio, effective, decisions = execute_targets(
+        opens, closes, targets, initial_cash=INITIAL, delay=delay, stress=stress
+    )
+    _decimal_reconcile_long_run(
+        portfolio, opens, closes, decisions, effective, delay=delay, stress=stress
+    )
+
+
+
 @pytest.mark.parametrize("last_close", [1e-300, 1e308])
 def test_fails_before_dividing_by_unusable_equity(last_close: float) -> None:
     opens = np.full((2, 1), 100.0)
     closes = np.array([[100.0], [last_close]])
     with pytest.raises(ValueError, match="Patrimônio"):
         execute_targets(opens, closes, np.array([[1.0], [0.0]]), initial_cash=INITIAL)
+
+
