@@ -41,17 +41,19 @@ quantlab-demo --null-paths 100 --workers 4
 
 ### 3.1 Deterministic Stress Regimes (Base: 15 bps/side, `t+1` Open)
 
-| Scenario | Strategy | Total Return | Ann. Sharpe | Max Drawdown | Fills | Total Costs (USDT) |
-|---|---|---:|---:|---:|---:|---:|
-| **Regime Reversal** (Bull -> Bear) | `H1_50` | **+874.3%** | **17.51** | **6.7%** | 4 | 161.29 |
-| **Regime Reversal** (Bull -> Bear) | `H2_50_0.2` | **+868.2%** | **17.48** | **6.7%** | 8 | 268.56 |
-| **Regime Reversal** (Bull -> Bear) | `Passive 75%` | +10.7% | 0.59 | 80.6% | 40 | 44.61 |
-| **Regime Reversal** (Bull -> Bear) | `Buy & Hold` | -0.7% | 0.00 | 90.5% | 2 | 14.98 |
-| **Persistent Downtrend** | `H1_50` / `H2_50_0.2` | **0.0%** | NA | **0.0%** | 0 | 0.00 |
-| **Persistent Downtrend** | `Buy & Hold` | -98.4% | -390.01 | 98.4% | 2 | 14.98 |
-| **Crash/Rebound Shocks** (`-30%/-45%`) | `H1_50` | -0.3% | -0.64 | 0.3% | 4 | 29.96 |
-| **Crash/Rebound Shocks** (`-30%/-45%`) | `H2_50_0.2` | **0.0%** | NA | **0.0%** | 0 | 0.00 |
-| **Crash/Rebound Shocks** (`-30%/-45%`) | `Buy & Hold` | -21.0% | -0.11 | 37.6% | 2 | 14.98 |
+> **Statistical Note:** On noise-free deterministic stress regimes, daily return dispersion approaches zero and the Sharpe ratio loses statistical validity (`N/A (deterministic)`). Risk-adjusted Sharpe ratios are reported exclusively on stochastic series (Section 3.2 null gate and real historical data).
+
+| Scenario | Strategy | Total Return | Ann. Sharpe | Max Drawdown | Mean Exposure | Fills | Total Costs (USDT) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Regime Reversal** (Bull -> Bear) | `H1_50` | **+874.3%** | N/A (deterministic) | **6.7%** | 51.4% | 4 | 161.29 |
+| **Regime Reversal** (Bull -> Bear) | `H2_50_0.2` | **+868.2%** | N/A (deterministic) | **6.7%** | 51.3% | 8 | 268.56 |
+| **Regime Reversal** (Bull -> Bear) | `Passive 75%` | +10.7% | N/A (deterministic) | 80.6% | 75.0% | 40 | 44.61 |
+| **Regime Reversal** (Bull -> Bear) | `Buy & Hold` | -0.7% | N/A (deterministic) | 90.5% | 100.0% | 2 | 14.98 |
+| **Persistent Downtrend** | `H1_50` / `H2_50_0.2` | **0.0%** | N/A (deterministic) | **0.0%** | 0.0% | 0 | 0.00 |
+| **Persistent Downtrend** | `Buy & Hold` | -98.4% | N/A (deterministic) | 98.4% | 100.0% | 2 | 14.98 |
+| **Crash/Rebound Shocks** (`-30%/-45%`) | `H1_50` | -0.3% | N/A (deterministic) | 0.3% | 0.1% | 4 | 29.96 |
+| **Crash/Rebound Shocks** (`-30%/-45%`) | `H2_50_0.2` | **0.0%** | N/A (deterministic) | **0.0%** | 0.0% | 0 | 0.00 |
+| **Crash/Rebound Shocks** (`-30%/-45%`) | `Buy & Hold` | -21.0% | N/A (deterministic) | 37.6% | 100.0% | 2 | 14.98 |
 
 ![Synthetic Equity and Drawdown Containment](figures/synthetic_equity_drawdown.png)
 

@@ -483,23 +483,43 @@ def main() -> int:
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--skip-freeze-check",
+        action="store_true",
+        help=(
+            "Modo exploratório: ignora a verificação de commit congelado "
+            "(registra freeze_check_skipped=True nos metadados)."
+        ),
+    )
     args = parser.parse_args()
     if args.workers < 1 or (args.register and args.resume):
         parser.error("Opções incompatíveis")
     info = identity()
+    if args.skip_freeze_check:
+        info["freeze_check_skipped"] = True
+        print(
+            "WARNING: --skip-freeze-check enabled (exploratory mode; "
+            "freeze_check_skipped=True).",
+            file=sys.stderr,
+        )
     with writer(ROOT / "trials.csv") as stream:
         ledger = Ledger(stream, info)
         parent = ledger.log(
             "REGISTER_START" if args.register else "PREFLIGHT",
-            metrics={"workers": args.workers, "resume": args.resume},
+            metrics={
+                "workers": args.workers,
+                "resume": args.resume,
+                "freeze_check_skipped": bool(args.skip_freeze_check),
+            },
         )
         try:
-            verify_source(info)
+            if not args.skip_freeze_check:
+                verify_source(info)
             if args.register:
                 ledger.log("REGISTERED", parent, artifact=info["executor_sha256"])
                 print(encoded(info).decode())
                 return 0
-            if not any(
+            if not args.skip_freeze_check and not any(
                 e["status"] == "REGISTERED"
                 and e["config_sha256"] == ledger.fingerprint
                 and e["artifact_sha256"] == info["executor_sha256"]

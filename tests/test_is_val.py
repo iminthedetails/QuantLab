@@ -246,3 +246,44 @@ def test_regime_metrics_group_disconnected_days_without_rebuilding_equity() -> N
     assert keyed["indisponivel"]["observations"] == 1
     assert keyed["indisponivel"]["mean_daily_return"] is None
     assert keyed["baixa_vol_baixa"]["daily_sharpe"] is None
+
+
+def test_skip_freeze_check_flag_behavior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        cli,
+        "identity",
+        lambda: {
+            "commit": "head-unfrozen",
+            "executor_sha256": "abc123",
+            "version": "F03.6B",
+        },
+    )
+
+    def fail_verify(_info: exp.Row) -> None:
+        raise ValueError("Fontes ou documentos locais divergentes")
+
+    monkeypatch.setattr(cli, "verify_source", fail_verify)
+
+    # 1. Comportamento padrão bloqueia quando o repositório não está no commit congelado.
+    monkeypatch.setattr("sys.argv", ["quantlab-is-val", "--register"])
+    with pytest.raises(ValueError, match="divergentes"):
+        cli.main()
+
+    # 2. Com --skip-freeze-check, prossegue, emite aviso e registra freeze_check_skipped=True.
+    monkeypatch.setattr(
+        "sys.argv", ["quantlab-is-val", "--register", "--skip-freeze-check"]
+    )
+    assert cli.main() == 0
+    captured = capsys.readouterr()
+    assert "freeze_check_skipped=True" in captured.err
+    emitted = json.loads(captured.out)
+    assert emitted["freeze_check_skipped"] is True
+
+    with (tmp_path / "trials.csv").open(encoding="utf-8", newline="") as stream:
+        events = list(csv.DictReader(stream))
+    registered = [e for e in events if e["status"] == "REGISTERED"]
+    assert len(registered) == 1
+    assert json.loads(registered[0]["parameters_json"])["freeze_check_skipped"] is True

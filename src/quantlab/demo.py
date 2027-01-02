@@ -187,7 +187,10 @@ def run_demo_analysis(
                 stress=stress,
                 delay=delay,
             )
-            sensitivity[mode_label][f"L={cfg.lookback}"] = m["sharpe"]
+            cagr = m["cagr"]
+            sensitivity[mode_label][f"L={cfg.lookback}"] = (
+                None if cagr is None else float(cagr) * 100.0
+            )
 
     # Statistical diagnostics (DSR + circular block bootstrap) on reversal scenario.
     rev_grid_returns = []
@@ -269,7 +272,7 @@ def run_demo_analysis(
             "Binance Vision returns)."
         ),
         "deterministic_scenarios": deterministic_summary,
-        "reversal_lookback_sensitivity_sharpe": sensitivity,
+        "reversal_lookback_sensitivity_cagr_pct": sensitivity,
         "reversal_selection_diagnostics": {
             "n_effective_full": n_eff_full,
             "IS+VAL": sel_diag["IS+VAL"]._asdict(),
@@ -284,14 +287,15 @@ def run_demo_analysis(
         "causal_regime_breakdown": regime_summary,
     }
 
+    hold_cagr = deterministic_summary["reversal"]["Buy & Hold"]["cagr"]
     artifacts: dict[str, Any] = {
         "curves": curves,
         "null_data": null_data,
         "sensitivity": sensitivity,
         "regime_summary": regime_summary,
-        "hold_reversal_sharpe": deterministic_summary["reversal"]["Buy & Hold"][
-            "sharpe"
-        ],
+        "hold_reversal_cagr_pct": (
+            None if hold_cagr is None else float(hold_cagr) * 100.0
+        ),
     }
     return summary, artifacts
 
@@ -372,9 +376,9 @@ def verify_figure_parity(
             tol,
         )
 
-    # 3. Lookback/cost/delay sensitivity & causal regime volatilities (Figure 3).
+    # 3. Lookback/cost/delay sensitivity (Net CAGR %) & causal regime volatilities (Figure 3).
     sensitivity = artifacts["sensitivity"]
-    summary_sens = summary["reversal_lookback_sensitivity_sharpe"]
+    summary_sens = summary["reversal_lookback_sensitivity_cagr_pct"]
     for mode_label, scores in sensitivity.items():
         for lb in ("L=30", "L=50", "L=75", "L=110", "L=160"):
             _assert_close(
@@ -383,10 +387,11 @@ def verify_figure_parity(
                 summary_sens[mode_label][lb],
                 tol,
             )
+    hold_cagr = summary["deterministic_scenarios"]["reversal"]["Buy & Hold"]["cagr"]
     _assert_close(
-        "reversal.Buy & Hold.sharpe",
-        artifacts["hold_reversal_sharpe"],
-        summary["deterministic_scenarios"]["reversal"]["Buy & Hold"]["sharpe"],
+        "reversal.Buy & Hold.cagr_pct",
+        artifacts["hold_reversal_cagr_pct"],
+        None if hold_cagr is None else float(hold_cagr) * 100.0,
         tol,
     )
 
@@ -595,20 +600,19 @@ def generate_figures(
             color=color,
             alpha=0.9,
         )
-    hold_sharpe = artifacts["hold_reversal_sharpe"]
-    if hold_sharpe is not None:
-        clean_hold = 0.0 if abs(float(hold_sharpe)) < 0.005 else float(hold_sharpe)
+    hold_cagr_pct = artifacts["hold_reversal_cagr_pct"]
+    if hold_cagr_pct is not None:
         ax_sens.axhline(
-            float(hold_sharpe),
+            float(hold_cagr_pct),
             color="#f85149",
             linestyle="--",
             linewidth=1.3,
-            label=f"Buy & Hold ({clean_hold:.2f})",
+            label=f"Buy & Hold ({float(hold_cagr_pct):.2f}%)",
         )
-    ax_sens.set_ylim(-0.6, max_val * 1.24)
+    ax_sens.set_ylim(-4.0, max_val * 1.24)
     ax_sens.set_xticks(x)
     ax_sens.set_xticklabels(lookbacks)
-    ax_sens.set_ylabel("Annualized Net Sharpe Ratio")
+    ax_sens.set_ylabel("Annualized Net CAGR (%)")
     ax_sens.set_title(
         "H1 Lookback, Cost Stress & Delay Sensitivity (Reversal)",
         fontsize=11.2,
@@ -681,14 +685,13 @@ def _print_summary(summary: Summary, figures: list[Path], report_path: Path) -> 
     print("QuantLab Synthetic Validation Demo")
     print(f"Seed: {summary['seed']} | Null paths: {summary['null_paths_evaluated']}")
     print("\nDeterministic Regime Stress Suite (Base 15 bps/side, t+1):")
-    print(f"{'Scenario':10} {'Strategy':12} {'Return':>9} {'Sharpe':>8} {'MaxDD':>8}")
+    print(f"{'Scenario':10} {'Strategy':12} {'Return':>9} {'MaxDD':>8} {'MeanExp':>8}")
     for scenario, rows in summary["deterministic_scenarios"].items():
         for name in ("H1_50", "H2_50_0.2", "Buy & Hold"):
             row = rows[name]
-            sharpe = "NA" if row["sharpe"] is None else f"{row['sharpe']:.2f}"
             print(
                 f"{scenario:10} {name:12} {row['total_return']:9.1%} "
-                f"{sharpe:>8} {row['max_drawdown']:8.1%}"
+                f"{row['max_drawdown']:8.1%} {row['mean_exposure']:8.1%}"
             )
     print("\nZero-Drift Null Gate Summary:")
     for name, stats in summary["null_gate_summary"].items():

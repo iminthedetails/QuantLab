@@ -1,0 +1,51 @@
+name: Prospective Paper Trading (Daily)
+
+# Virtual-capital prospective paper trading only — never holds brokerage
+# credentials and never submits real orders.
+#
+# Enabled for manual runs (`workflow_dispatch`) by default. To enable automated
+# daily tracking after the 00:00 UTC candle close, uncomment the `schedule`
+# block below.
+on:
+  workflow_dispatch:
+    inputs:
+      db_path:
+        description: "SQLite ledger path inside the runner workspace"
+        required: false
+        default: "data/paper.sqlite3"
+  # schedule:
+  #   - cron: "15 0 * * *"  # 00:15 UTC daily, after confirmed 1D UTC close
+
+jobs:
+  paper-daily:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install QuantLab
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run prospective daily paper-trading update & report
+        env:
+          PAPER_DB: ${{ inputs.db_path || 'data/paper.sqlite3' }}
+        run: |
+          quantlab-paper init --db "$PAPER_DB"
+          quantlab-paper daily --db "$PAPER_DB"
+          quantlab-paper report --db "$PAPER_DB"
+
+      - name: Upload SQLite paper-trading ledger artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-trading-ledger
+          path: ${{ inputs.db_path || 'data/paper.sqlite3' }}
+          retention-days: 90

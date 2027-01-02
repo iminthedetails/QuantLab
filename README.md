@@ -8,7 +8,7 @@
 
 **Reproducible quantitative research, anti-leakage backtesting, statistical inference, and prospective paper trading engine in Python.**
 
-QuantLab is an end-to-end quantitative engineering project built around a single principle: **treat strategy discovery as a falsifiable engineering pipeline, not an overfitted notebook.** Every stage—from SHA-256 verified market-data ingestion to `Decimal`-reconciled execution, zero-drift Monte Carlo null gates, Deflated Sharpe Ratio / block bootstrap diagnostics, timeline & accounting gates, segregated holdout custody, and atomic SQLite paper trading—is strictly typed (`mypy --strict`), automated, and verified by **154 unit and integration tests**.
+QuantLab is an end-to-end quantitative engineering project built around a single principle: **treat strategy discovery as a falsifiable engineering pipeline, not an overfitted notebook.** Every stage—from SHA-256 verified market-data ingestion to `Decimal`-reconciled execution, zero-drift Monte Carlo null gates, Deflated Sharpe Ratio / block bootstrap diagnostics, timeline & accounting gates, segregated holdout custody, and atomic SQLite paper trading—is strictly typed (`mypy --strict`), automated, and verified by **159 unit and integration tests**.
 
 ---
 
@@ -103,7 +103,7 @@ Installing the package (`pip install -e .`) exposes six standalone command-line 
 | `quantlab-demo` | [`src/quantlab/demo.py`](src/quantlab/demo.py) | Offline synthetic stress suite, null-gate Monte Carlo, JSON summary & PNG figures |
 | `quantlab-ingest` | [`src/quantlab/ingest.py`](src/quantlab/ingest.py) | Download, SHA-256 verify, and normalize Binance Vision `BTCUSDT`/`ETHUSDT` 1D klines |
 | `quantlab-validate` | [`src/quantlab/validate_synthetic.py`](src/quantlab/validate_synthetic.py) | Full 104-scenario synthetic validation gate with multiprocessing & atomic checkpoints |
-| `quantlab-is-val` | [`src/quantlab/is_val.py`](src/quantlab/is_val.py) | Offline 126-trial IS/VAL execution, regime diagnostics, and append-only `trials.csv` ledger |
+| `quantlab-is-val` | [`src/quantlab/is_val.py`](src/quantlab/is_val.py) | Offline 126-trial IS/VAL execution, regime diagnostics, and append-only `trials.csv` ledger (enforces frozen commit by default; pass `--skip-freeze-check` for exploratory re-runs on later commits) |
 | `quantlab-hr` | [`src/quantlab/hr.py`](src/quantlab/hr.py) | Segregated holdout vault (`collect` and single-use `open` with exclusive lockfiles) |
 | `quantlab-paper` | [`src/quantlab/paper.py`](src/quantlab/paper.py) | Prospective daily paper trading (`init`, `daily`, `report`, optional `--db PATH`) |
 
@@ -114,6 +114,15 @@ quantlab-paper init --db data/paper.sqlite3
 quantlab-paper daily --db data/paper.sqlite3
 quantlab-paper report --db data/paper.sqlite3
 ```
+
+To run `quantlab-paper daily` automatically after the `00:00 UTC` daily candle close on Linux/macOS (`crontab -e`):
+
+```cron
+# 00:15 UTC daily — virtual prospective paper trading only (no real orders)
+15 0 * * * cd /path/to/QuantLab && .venv/bin/quantlab-paper daily --db data/paper.sqlite3 >> data/paper.log 2>&1
+```
+
+An optional GitHub Actions workflow is also provided in [`.github/workflows/paper-daily.yml`](.github/workflows/paper-daily.yml) (`workflow_dispatch` enabled by default; `schedule` commented out so it never runs unprompted).
 
 ---
 
@@ -141,7 +150,7 @@ QuantLab/
 │   ├── hr.py / hr_evaluation.py    # Single-open segregated holdout custody, promotion & timeline gates
 │   ├── paper.py                    # Transactional SQLite paper-trading CLI with C1/C2 CHECK & timeline_audit
 │   └── demo.py                     # Offline portfolio demo, matplotlib generator & JSON <-> PNG parity check
-├── tests/                          # 154 pytest cases (Decimal accounting, inference & adversarial timeline invariants)
+├── tests/                          # 159 pytest cases (Decimal accounting, inference & adversarial timeline invariants)
 │   ├── test_timeline_invariants.py # Isolated same-bar momentum/reversal canaries, N* support & engine gate proofs
 │   ├── test_inference.py           # Unit tests for same_bar_correlation_gate & denominator guardrails
 │   └── test_vectorbt_accounting.py # Independent bar-by-bar Decimal reconciliation against VectorBT
