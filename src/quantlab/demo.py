@@ -296,10 +296,126 @@ def run_demo_analysis(
     return summary, artifacts
 
 
+def _assert_close(
+    label: str, left: float | None, right: float | None, tol: float
+) -> None:
+    if left is None or right is None:
+        assert left is right, f"Parity mismatch for {label}: {left!r} != {right!r}"
+        return
+    assert abs(float(left) - float(right)) <= tol, (
+        f"Parity mismatch for {label}: plotted={left!r} vs json={right!r} (tol={tol})"
+    )
+
+
+def verify_figure_parity(
+    summary: Summary, artifacts: dict[str, Any], *, tol: float = 1e-9
+) -> None:
+    """Assert strict numerical parity between plotted figure data and JSON summary."""
+    assert int(summary["seed"]) == SEED, (
+        f"Parity mismatch for seed: plotted={SEED} vs json={summary['seed']}"
+    )
+    n_paths = int(summary["null_paths_evaluated"])
+    initial_capital = float(summary["initial_capital_usdt"])
+
+    # 1. Equity curves & underwater drawdowns (Figure 1).
+    for scenario_key in ("reversal", "down"):
+        for name in ("H1_50", "H2_50_0.2", "Buy & Hold", "Passive 75%"):
+            eq = np.asarray(artifacts["curves"][scenario_key][name], dtype=float)
+            row = summary["deterministic_scenarios"][scenario_key][name]
+            _assert_close(
+                f"{scenario_key}.{name}.initial_equity",
+                float(eq[0]),
+                initial_capital,
+                tol,
+            )
+            plotted_return = float(eq[-1] / eq[0] - 1.0)
+            _assert_close(
+                f"{scenario_key}.{name}.total_return",
+                plotted_return,
+                float(row["total_return"]),
+                tol,
+            )
+            plotted_mdd = float(-np.min(_drawdown_series(eq)) / 100.0)
+            _assert_close(
+                f"{scenario_key}.{name}.max_drawdown",
+                plotted_mdd,
+                float(row["max_drawdown"]),
+                tol,
+            )
+
+    # 2. Zero-drift null gate & terminal wealth drag (Figure 2).
+    null_data = artifacts["null_data"]
+    for name in ("H1_50", "H2_50_0.2", "Buy & Hold"):
+        stats = summary["null_gate_summary"][name]
+        assert (
+            len(null_data[name]["cost_drag_pct"]) == n_paths == int(stats["paths"])
+        ), f"Parity mismatch for {name}.paths"
+        cf_mean = float(np.mean(null_data[name]["cost_free_sharpe"]))
+        net_mean = float(np.mean(null_data[name]["net_sharpe"]))
+        drag_mean = float(np.mean(null_data[name]["cost_drag_pct"]))
+        _assert_close(
+            f"null.{name}.mean_cost_free_sharpe",
+            cf_mean,
+            stats["mean_cost_free_sharpe"],
+            tol,
+        )
+        _assert_close(
+            f"null.{name}.mean_net_sharpe",
+            net_mean,
+            stats["mean_net_sharpe"],
+            tol,
+        )
+        _assert_close(
+            f"null.{name}.mean_cost_drag_pct",
+            drag_mean,
+            stats["mean_cost_drag_pct"],
+            tol,
+        )
+
+    # 3. Lookback/cost/delay sensitivity & causal regime volatilities (Figure 3).
+    sensitivity = artifacts["sensitivity"]
+    summary_sens = summary["reversal_lookback_sensitivity_sharpe"]
+    for mode_label, scores in sensitivity.items():
+        for lb in ("L=30", "L=50", "L=75", "L=110", "L=160"):
+            _assert_close(
+                f"sensitivity.{mode_label}.{lb}",
+                scores[lb],
+                summary_sens[mode_label][lb],
+                tol,
+            )
+    _assert_close(
+        "reversal.Buy & Hold.sharpe",
+        artifacts["hold_reversal_sharpe"],
+        summary["deterministic_scenarios"]["reversal"]["Buy & Hold"]["sharpe"],
+        tol,
+    )
+
+    regime_keys = (
+        "alta_vol_baixa",
+        "alta_vol_alta",
+        "baixa_vol_baixa",
+        "baixa_vol_alta",
+    )
+    for strat_name in ("H1_50", "H2_50_0.2", "Buy & Hold"):
+        art_by_reg = {r["regime"]: r for r in artifacts["regime_summary"][strat_name]}
+        sum_by_reg = {
+            r["regime"]: r for r in summary["causal_regime_breakdown"][strat_name]
+        }
+        for key in regime_keys:
+            _assert_close(
+                f"regime.{strat_name}.{key}.daily_volatility",
+                art_by_reg[key]["daily_volatility"],
+                sum_by_reg[key]["daily_volatility"],
+                tol,
+            )
+
+
 def generate_figures(
     summary: Summary, artifacts: dict[str, Any], figures_dir: Path
 ) -> list[Path]:
     """Render three publication-grade PNG figures to figures_dir."""
+    verify_figure_parity(summary, artifacts)
+
     import matplotlib
 
     matplotlib.use("Agg")
@@ -633,9 +749,10 @@ def main(argv: list[str] | None = None) -> int:
         args.report_path.write_text(
             json.dumps(summary, indent=2, sort_keys=False) + "\n", encoding="utf-8"
         )
+        persisted: Summary = json.loads(args.report_path.read_text(encoding="utf-8"))
         figures: list[Path] = []
         if not args.no_figures:
-            figures = generate_figures(summary, artifacts, args.figures_dir)
+            figures = generate_figures(persisted, artifacts, args.figures_dir)
     except (OSError, ValueError) as error:
         print(f"Demo failed: {error}", file=sys.stderr)
         return 1

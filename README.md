@@ -8,7 +8,7 @@
 
 **Reproducible quantitative research, anti-leakage backtesting, statistical inference, and prospective paper trading engine in Python.**
 
-QuantLab is an end-to-end quantitative engineering project built around a single principle: **treat strategy discovery as a falsifiable engineering pipeline, not an overfitted notebook.** Every stage—from SHA-256 verified market-data ingestion to `Decimal`-reconciled execution, zero-drift Monte Carlo null gates, Deflated Sharpe Ratio / block bootstrap diagnostics, segregated holdout custody, and atomic SQLite paper trading—is strictly typed (`mypy --strict`), automated, and verified by **135+ unit and integration tests**.
+QuantLab is an end-to-end quantitative engineering project built around a single principle: **treat strategy discovery as a falsifiable engineering pipeline, not an overfitted notebook.** Every stage—from SHA-256 verified market-data ingestion to `Decimal`-reconciled execution, zero-drift Monte Carlo null gates, Deflated Sharpe Ratio / block bootstrap diagnostics, timeline & accounting gates, segregated holdout custody, and atomic SQLite paper trading—is strictly typed (`mypy --strict`), automated, and verified by **154 unit and integration tests**.
 
 ---
 
@@ -17,11 +17,16 @@ QuantLab is an end-to-end quantitative engineering project built around a single
 ### For Data & Software Engineering Roles
 - **Verifiable Data Pipelines (`src/quantlab/ingest.py`):** Concurrent ingestion of 178 monthly Binance Vision archives with official `.CHECKSUM` SHA-256 verification, atomic temp-directory staging, strict UTC continuity checks (millisecond & microsecond schema transitions), OHLCV invariant enforcement, and reproducible JSON data manifests.
 - **Fault-Tolerant Batch Execution & Checkpointing (`src/quantlab/is_val.py`, `src/quantlab/validate_synthetic.py`, `src/quantlab/synthetic_checkpoints.py`):** Multiprocessing batch runners with atomic JSON checkpoint publication, tamper-detection SHA-256 fingerprints on resume, cross-platform file locking (`fcntl` / `msvcrt`), and an append-only experimental ledger (`trials.csv`).
-- **Transactional State Management (`src/quantlab/paper.py`):** Idempotent daily paper-trading engine backed by SQLite `BEGIN IMMEDIATE` transactions, stale-quote / UTC-rollover guards, and HTTP retry with exponential backoff.
-- **Engineering Hygiene:** PEP 517 packaging (`pyproject.toml`), cross-platform CI on Python 3.12 & 3.13 (`.github/workflows/ci.yml`), `mypy --strict` across both `src/` and `tests/`, `ruff` linting/formatting, and zero external paid APIs.
+- **Transactional State Management (`src/quantlab/paper.py`):** Idempotent daily paper-trading engine backed by SQLite `BEGIN IMMEDIATE` transactions, schema-level C1/C2 timestamp `CHECK` constraints (`fill_ts >= decision_ts`, `credit_start_ts >= decision_ts`) with safe legacy migration, stale-quote / UTC-rollover guards, and HTTP retry with exponential backoff.
+- **Engineering Hygiene:** PEP 517 packaging (`pyproject.toml`), cross-platform CI on Python 3.12 & 3.13 (`.github/workflows/ci.yml`), `mypy --strict` across both `src/` and `tests/`, `ruff` linting/formatting, strict JSON ↔ PNG parity assertions (`verify_figure_parity`), and zero external paid APIs.
 
 ### For Quantitative Research Roles
 - **Strict Causality & Independent Accounting (`src/quantlab/execution.py`, `tests/test_vectorbt_accounting.py`):** Close-`t` decision to open-`t+1` (and `t+2` delay sensitivity) execution with `Decimal` 5 pp rebalancing bands, unconditional full-exit overrides, non-negative cash/position invariants, and bar-by-bar `Decimal` reconciliation against VectorBT.
+- **Timeline & Accounting Gates (Chan & Lopes, SSRN 7654039):**
+  - Turnover-normalized shift sensitivity ([`normalized_shift_bps`](src/quantlab/metrics.py), $\sigma$ in log-bps per unit of turnover, generalized from binary flips to continuous weights) and trigger-day intrabar asymmetry ([`trigger_day_asymmetry`](src/quantlab/metrics.py)).
+  - Allocator-side contemporaneous-correlation gate ([`same_bar_correlation_gate`](src/quantlab/inference.py), $\Lambda = |\kappa_0| / |\kappa_1|$ via PCG64 moving-block bootstrap with a denominator guardrail whenever the 95% CI of $\kappa_1$ crosses zero).
+  - Isolated adversarial timeline invariants ([`tests/test_timeline_invariants.py`](tests/test_timeline_invariants.py)): momentum ($\kappa_0 > 0$) and reversal ($\kappa_0 < 0$) same-bar canaries plus exact flip-neighborhood support identity $N^*$, keeping `execution.py` strictly causal.
+  - Schema-level C1/C2 timestamp constraints (`fill_ts >= decision_ts`, `credit_start_ts >= decision_ts`) and `timeline_audit` in [`src/quantlab/paper.py`](src/quantlab/paper.py), `timeline_diagnostics` in IS/VAL and HR reports, and strict JSON ↔ PNG parity checks (`verify_figure_parity`) in [`src/quantlab/demo.py`](src/quantlab/demo.py).
 - **Anti-Overfitting Statistical Diagnostics (`src/quantlab/inference.py`):** Daily-frequency **Deflated Sharpe Ratio (DSR)** with bias-corrected skewness/kurtosis and correlation-adjusted effective trial count $N_{\text{eff}}$ (Bailey & López de Prado, 2014), plus two-sided 95% **paired circular block bootstrap** intervals across $b \in \{20, 40, 60\}$ days (PCG64, fixed seed `20261213`).
 - **Zero-Expected-Return Null Gate (`src/quantlab/synthetic.py`):** 100 correlated BTC/ETH log-normal trajectories ($\mu_i = -\frac{1}{2}\sigma_i^2 \implies \mathbb{E}[r_i] = 0$) calibrated via Cholesky decomposition to verify absence of look-ahead bias before touching real market data.
 - **Causal Regime Diagnostics & Segregated Holdout Custody (`src/quantlab/experiment.py`, `src/quantlab/hr.py`, `src/quantlab/hr_evaluation.py`):** Strictly causal 2×2 trend × volatility regimes using frozen In-Sample medians, paired with a single-open holdout custody vault guarded by persistent lockfiles (`collection.lock`, `opening.lock`) and append-only JSONL access auditing.
@@ -127,16 +132,19 @@ QuantLab/
 │   ├── execution.py                # Causal target-weight execution engine & Decimal rebalancing band
 │   ├── hypotheses.py               # Frozen H1 (trend) and H2 (trend + vol targeting) strategy grid
 │   ├── baselines.py                # Cash, Buy & Hold, Quarterly, Passive 25/50/75%, Ex-post Vol-Matched
-│   ├── metrics.py                  # Performance, turnover, exposure episodes & profit concentration
-│   ├── inference.py                # Deflated Sharpe Ratio (N_eff) & paired circular block bootstrap
+│   ├── metrics.py                  # Performance, turnover, episodes, normalized_shift_bps & trigger_day_asymmetry
+│   ├── inference.py                # Deflated Sharpe Ratio (N_eff), circular block bootstrap & same_bar_correlation_gate
 │   ├── synthetic.py                # PCG64/Cholesky zero-drift null & deterministic stress scenarios
 │   ├── validate_synthetic.py       # Checkpointed parallel mechanical validation gate
-│   ├── experiment.py               # Block evaluation, VAL selection rules & causal 2x2 regimes
+│   ├── experiment.py               # Block evaluation, VAL selection rules, causal 2x2 regimes & timeline_diagnostics
 │   ├── is_val.py                   # Offline IS/VAL runner with git/hash verification & trials ledger
-│   ├── hr.py / hr_evaluation.py    # Single-open segregated holdout custody & promotion gates
-│   ├── paper.py                    # Transactional SQLite prospective paper-trading CLI
-│   └── demo.py                     # Fast offline portfolio demo & matplotlib figure generator
-├── tests/                          # 135+ pytest cases including Decimal VectorBT accounting reconciliation
+│   ├── hr.py / hr_evaluation.py    # Single-open segregated holdout custody, promotion & timeline gates
+│   ├── paper.py                    # Transactional SQLite paper-trading CLI with C1/C2 CHECK & timeline_audit
+│   └── demo.py                     # Offline portfolio demo, matplotlib generator & JSON <-> PNG parity check
+├── tests/                          # 154 pytest cases (Decimal accounting, inference & adversarial timeline invariants)
+│   ├── test_timeline_invariants.py # Isolated same-bar momentum/reversal canaries, N* support & engine gate proofs
+│   ├── test_inference.py           # Unit tests for same_bar_correlation_gate & denominator guardrails
+│   └── test_vectorbt_accounting.py # Independent bar-by-bar Decimal reconciliation against VectorBT
 ├── HR_PLAN.json                    # Machine-readable frozen holdout plan & VAL selections
 ├── binance-vision-manifest.json    # SHA-256 manifest of the 178 ingested Binance Vision archives
 ├── trials.csv                      # Append-only experimental audit ledger

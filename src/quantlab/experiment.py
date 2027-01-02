@@ -1,5 +1,6 @@
 """EXP-001. Avaliação de um bloco isolado e seleção exclusiva no VAL."""
 
+from dataclasses import asdict
 from datetime import date
 from math import isfinite, sqrt
 from typing import Any, NamedTuple
@@ -10,12 +11,17 @@ import vectorbt as vbt
 from quantlab.baselines import PASSIVE_WEIGHTS, comparable_exposure, execute_baseline
 from quantlab.execution import Matrix, _cost_rates, final_liquidation_value
 from quantlab.hypotheses import GRID, Configuration, execute_hypothesis
-from quantlab.inference import selection_diagnostics
+from quantlab.inference import (
+    SEED,
+    same_bar_correlation_gate,
+    selection_diagnostics,
+)
 from quantlab.ingest import SYMBOLS
 from quantlab.metrics import (
     daily_returns,
     daily_sharpe,
     daily_volatility,
+    normalized_shift_bps,
     operations,
     performance,
     profit_concentration,
@@ -163,6 +169,58 @@ def plan() -> list[Trial]:
     ]
 
 
+def _executed_open_weights(
+    pf: vbt.Portfolio, opens: Matrix, sleeve: int | None
+) -> list[float]:
+    """Pesos executados na abertura (pós-fill, antes do fechamento da barra)."""
+    days = len(opens)
+    units = np.asarray(pf.assets(), dtype=float).reshape(days, -1)
+    cash = np.asarray(pf.cash(), dtype=float).reshape(days, -1)
+    if sleeve is None:
+        invested = (units * opens).sum(axis=1)
+        equity_open = cash.sum(axis=1) + invested
+    else:
+        invested = units[:, sleeve] * opens[:, sleeve]
+        equity_open = cash[:, sleeve] + invested
+    weights = np.where(equity_open > 0.0, invested / equity_open, 0.0)
+    return [float(x) for x in weights]
+
+
+def timeline_diagnostics(
+    block: Block,
+    base_part: Row,
+    delay_part: Row,
+    *,
+    seed: int = SEED,
+) -> Row:
+    """Diagnostica shift normalizado (t+1 vs t+2) e correlação contemporânea."""
+    shift_by_scope: dict[str, Row] = {}
+    for scope in SCOPES:
+        weights_post_warmup = base_part[scope]["open_weights"][WARMUP_DAYS:]
+        shift = normalized_shift_bps(
+            float(base_part[scope]["metrics"]["final_equity"]),
+            float(delay_part[scope]["metrics"]["final_equity"]),
+            weights_post_warmup,
+        )
+        shift_by_scope[scope] = asdict(shift)
+
+    same_bar_by_asset: dict[str, Row] = {}
+    for col, symbol in enumerate(SYMBOLS):
+        gate = same_bar_correlation_gate(
+            base_part[symbol]["open_weights"],
+            block.opens[:, col],
+            block.closes[:, col],
+            warmup_bars=WARMUP_DAYS,
+            seed=seed,
+        )
+        same_bar_by_asset[symbol] = asdict(gate)
+
+    return {
+        "normalized_shift_t1_vs_t2": shift_by_scope,
+        "same_bar_correlation": same_bar_by_asset,
+    }
+
+
 def _measure(pf: vbt.Portfolio, opens: Matrix, sleeve: int | None, stress: bool) -> Row:
     values = np.asarray(pf.value(), dtype=float).reshape(len(opens), -1)
     initial = np.asarray(pf.init_cash, dtype=float).reshape(-1)
@@ -194,7 +252,11 @@ def _measure(pf: vbt.Portfolio, opens: Matrix, sleeve: int | None, stress: bool)
         closed_concentration=profit_concentration(trades.closed),
         open_concentration=profit_concentration(trades.still_open),
     )
-    return {"metrics": metrics, "returns": daily_returns(equity).tolist()}
+    return {
+        "metrics": metrics,
+        "returns": daily_returns(equity).tolist(),
+        "open_weights": _executed_open_weights(pf, opens, sleeve),
+    }
 
 
 def evaluate(trial: Trial, data: Block) -> Row:

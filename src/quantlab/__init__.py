@@ -13,25 +13,34 @@ from quantlab.hypotheses import (
     hypothesis_targets,
 )
 from quantlab.inference import (
+    SameBarCorrelationResult,
     deflated_sharpe,
     effective_trials,
     paired_percentile_intervals,
+    same_bar_correlation_gate,
     selection_diagnostics,
 )
 from quantlab.metrics import (
+    NormalizedShiftResult,
+    TriggerAsymmetryResult,
     compare,
     daily_returns,
     daily_sharpe,
     daily_volatility,
+    normalized_shift_bps,
     operations,
     performance,
     profit_concentration,
+    trigger_day_asymmetry,
     volatility_match,
 )
 
 __all__ = [
     "GRID",
     "Configuration",
+    "NormalizedShiftResult",
+    "SameBarCorrelationResult",
+    "TriggerAsymmetryResult",
     "comparable_exposure",
     "compare",
     "daily_returns",
@@ -45,10 +54,13 @@ __all__ = [
     "execute_targets",
     "final_liquidation_value",
     "hypothesis_targets",
+    "normalized_shift_bps",
     "operations",
     "paired_percentile_intervals",
     "performance",
     "profit_concentration",
+    "same_bar_correlation_gate",
     "selection_diagnostics",
+    "trigger_day_asymmetry",
     "volatility_match",
 ]

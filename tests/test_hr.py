@@ -134,6 +134,9 @@ def test_single_open_and_synthetic_report(
         intervals = report["decisions"]["H1_50"]["bootstrap"]["base"]["hold"]
         assert set(intervals) == {"20", "40", "60"}
         assert all("lower" in v and "upper" in v for v in intervals.values())
+        assert set(report["timeline_diagnostics"]) == set(evaluation.SELECTED)
+        h1_hr_diag = report["timeline_diagnostics"]["H1_50"]
+        assert set(h1_hr_diag) == {"normalized_shift_t1_vs_t2", "same_bar_correlation"}
         assert (tmp_path / "metrics.csv").exists()
     with pytest.raises(FileExistsError):
         hr.open_once(tmp_path, identity, digest, prior, plan, audit)

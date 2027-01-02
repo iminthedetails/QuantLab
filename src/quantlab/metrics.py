@@ -4,15 +4,21 @@ None representa NA. O desvio padrão é amostral.
 As séries devem cobrir os mesmos dias UTC, na mesma ordem, sem aquecimento.
 """
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from math import expm1, isfinite, log, sqrt
 from typing import NamedTuple
 
 import numpy as np
 import vectorbt as vbt
+from numpy.typing import ArrayLike, NDArray
 
 from quantlab.baselines import diagnostic_exposure
 from quantlab.execution import Matrix
 from quantlab.synthetic import exposure_episodes
+
+_WEIGHT_TOL = 1e-12
+_BPS_SCALE = 10_000.0
 
 
 class Performance(NamedTuple):
@@ -231,4 +237,174 @@ def volatility_match(
         left > base,
         realized_exposure,
         (left - actual) * sqrt(365),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedShiftResult:
+    """Degradação logarítmica de riqueza por unidade de turnover (SSRN 7654039)."""
+
+    shift_bps_per_turnover: float
+    signed_shift_bps_per_turnover: float
+    total_turnover: float
+    rebalance_count: int
+    wealth_unshifted: float
+    wealth_shifted: float
+    flag_audit: bool
+
+
+def normalized_shift_bps(
+    wealth_unshifted: float,
+    wealth_shifted: float,
+    weights: Sequence[float] | NDArray[np.float64],
+    *,
+    threshold_bps: float = 100.0,
+) -> NormalizedShiftResult:
+    """Normaliza a razão de patrimônio entre execuções pelo turnover total em pesos.
+
+    Em estratégias binárias {0, 1} (H1), total_turnover coincide com o número de flips.
+    Em estratégias contínuas (H2), soma |w_u - w_{u-1}| ao longo da série.
+    """
+    if (
+        isinstance(wealth_unshifted, bool)
+        or isinstance(wealth_shifted, bool)
+        or not isinstance(wealth_unshifted, (int, float, np.integer, np.floating))
+        or not isinstance(wealth_shifted, (int, float, np.integer, np.floating))
+        or not isfinite(wealth_unshifted)
+        or not isfinite(wealth_shifted)
+        or wealth_unshifted <= 0.0
+        or wealth_shifted <= 0.0
+    ):
+        raise ValueError(
+            "wealth_unshifted e wealth_shifted devem ser finitos e estritamente positivos"
+        )
+    if (
+        isinstance(threshold_bps, bool)
+        or not isinstance(threshold_bps, (int, float, np.integer, np.floating))
+        or not isfinite(threshold_bps)
+        or threshold_bps < 0.0
+    ):
+        raise ValueError("threshold_bps deve ser finito e >= 0")
+
+    w = np.asarray(weights, dtype=np.float64)
+    if w.ndim != 1 or not np.isfinite(w).all():
+        raise ValueError("weights deve ser uma sequência ou vetor 1D finito")
+
+    unshifted = float(wealth_unshifted)
+    shifted = float(wealth_shifted)
+    deltas = np.abs(np.diff(w))
+    total_turnover = float(np.sum(deltas))
+    rebalance_count = int(np.sum(deltas > _WEIGHT_TOL))
+
+    if total_turnover <= _WEIGHT_TOL:
+        return NormalizedShiftResult(
+            shift_bps_per_turnover=0.0,
+            signed_shift_bps_per_turnover=0.0,
+            total_turnover=total_turnover,
+            rebalance_count=rebalance_count,
+            wealth_unshifted=unshifted,
+            wealth_shifted=shifted,
+            flag_audit=False,
+        )
+
+    signed = (log(unshifted / shifted) / total_turnover) * _BPS_SCALE
+    unsigned = abs(signed)
+    return NormalizedShiftResult(
+        shift_bps_per_turnover=unsigned,
+        signed_shift_bps_per_turnover=signed,
+        total_turnover=total_turnover,
+        rebalance_count=rebalance_count,
+        wealth_unshifted=unshifted,
+        wealth_shifted=shifted,
+        flag_audit=bool(unsigned > float(threshold_bps)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class TriggerAsymmetryResult:
+    """Assimetria do retorno intrabarra nos dias de aumento e redução de peso."""
+
+    entry_mean_bps: float
+    exit_mean_bps: float
+    unconditional_mean_bps: float
+    entry_count: int
+    exit_count: int
+    entry_to_unconditional_ratio: float | None
+
+
+def trigger_day_asymmetry(
+    weights: ArrayLike,
+    open_prices: ArrayLike,
+    close_prices: ArrayLike,
+    *,
+    warmup_bars: int = 0,
+) -> TriggerAsymmetryResult:
+    """Mede o retorno intrabarra médio (em bps) em barras de entrada vs. saída."""
+    w = np.asarray(weights, dtype=np.float64)
+    opens = np.asarray(open_prices, dtype=np.float64)
+    closes = np.asarray(close_prices, dtype=np.float64)
+    if w.ndim != 1 or opens.ndim != 1 or closes.ndim != 1:
+        raise ValueError("weights, open_prices e close_prices devem ser vetores 1D")
+    if not (len(w) == len(opens) == len(closes)):
+        raise ValueError(
+            "weights, open_prices e close_prices devem ter o mesmo comprimento"
+        )
+    if not np.isfinite(opens).all() or (opens <= 0.0).any():
+        raise ValueError("open_prices devem ser finitos e estritamente positivos")
+    if (
+        isinstance(warmup_bars, bool)
+        or not isinstance(warmup_bars, int)
+        or warmup_bars < 0
+    ):
+        raise ValueError("warmup_bars deve ser inteiro >= 0")
+
+    start = max(1, warmup_bars)
+    if start >= len(w):
+        return TriggerAsymmetryResult(
+            entry_mean_bps=0.0,
+            exit_mean_bps=0.0,
+            unconditional_mean_bps=0.0,
+            entry_count=0,
+            exit_count=0,
+            entry_to_unconditional_ratio=None,
+        )
+
+    iota = closes / opens - 1.0
+    w_cur = w[start:]
+    w_prev = w[start - 1 : -1]
+    iota_sub = iota[start:]
+    valid_mask = np.isfinite(w_cur) & np.isfinite(w_prev) & np.isfinite(iota_sub)
+    if not valid_mask.any():
+        return TriggerAsymmetryResult(
+            entry_mean_bps=0.0,
+            exit_mean_bps=0.0,
+            unconditional_mean_bps=0.0,
+            entry_count=0,
+            exit_count=0,
+            entry_to_unconditional_ratio=None,
+        )
+
+    delta_w = w_cur[valid_mask] - w_prev[valid_mask]
+    iota_bps = iota_sub[valid_mask] * _BPS_SCALE
+    unconditional_mean_bps = float(np.mean(iota_bps))
+
+    entry_mask = delta_w > _WEIGHT_TOL
+    exit_mask = delta_w < -_WEIGHT_TOL
+    entry_count = int(np.sum(entry_mask))
+    exit_count = int(np.sum(exit_mask))
+
+    entry_mean_bps = float(np.mean(iota_bps[entry_mask])) if entry_count > 0 else 0.0
+    exit_mean_bps = float(np.mean(iota_bps[exit_mask])) if exit_count > 0 else 0.0
+
+    ratio: float | None = None
+    if entry_count > 0 and abs(unconditional_mean_bps) >= _WEIGHT_TOL:
+        ratio = entry_mean_bps / unconditional_mean_bps
+
+    return TriggerAsymmetryResult(
+        entry_mean_bps=entry_mean_bps,
+        exit_mean_bps=exit_mean_bps,
+        unconditional_mean_bps=unconditional_mean_bps,
+        entry_count=entry_count,
+        exit_count=exit_count,
+        entry_to_unconditional_ratio=ratio,
     )

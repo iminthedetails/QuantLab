@@ -120,6 +120,11 @@ def test_synthetic_plan_ledger_and_resume(tmp_path: Path) -> None:
     report = json.loads(output.read_bytes())
     assert len(report["records"]) == 378 and not report["failures"]
     assert set(report["selection"]) == {"H1", "H2"}
+    assert set(report["timeline_diagnostics"]) == {"IS", "VAL"}
+    h1_diag = report["timeline_diagnostics"]["VAL"]["H1_50"]
+    assert set(h1_diag) == {"normalized_shift_t1_vs_t2", "same_bar_correlation"}
+    assert set(h1_diag["normalized_shift_t1_vs_t2"]) == {"basket", "BTCUSDT", "ETHUSDT"}
+    assert set(h1_diag["same_bar_correlation"]) == {"BTCUSDT", "ETHUSDT"}
     diagnostics = report["regimes"]
     assert len(diagnostics) == 126 * 2 * 5
     trial_rows = [

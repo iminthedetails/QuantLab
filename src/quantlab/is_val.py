@@ -28,9 +28,12 @@ from quantlab.experiment import (
     Trial,
     assemble,
     evaluate,
+    label,
     plan,
     regime_labels,
+    timeline_diagnostics,
 )
+from quantlab.hypotheses import GRID
 from quantlab.inference import SEED
 from quantlab.ingest import (
     DAY,
@@ -425,6 +428,20 @@ def run(
     val_labels, _ = regime_labels(blocks["VAL"].closes, WARMUP_DAYS, frozen)
     report = assemble(results, {"IS": is_labels, "VAL": val_labels})
     report["regime_volatility_median_is"] = dict(zip(SYMBOLS, frozen, strict=True))
+    if not report["failures"]:
+        by_key = {(t.block, t.mode, t.name): part for t, part in results.items()}
+        diagnostics: dict[str, dict[str, Row]] = {}
+        for block_name in ("IS", "VAL"):
+            diagnostics[block_name] = {
+                label(cfg): timeline_diagnostics(
+                    blocks[block_name],
+                    by_key[block_name, "base", label(cfg)],
+                    by_key[block_name, "delay", label(cfg)],
+                    seed=SEED,
+                )
+                for cfg in GRID
+            }
+        report["timeline_diagnostics"] = diagnostics
     regimes_path = output.with_name(output.stem + "-regimes.csv")
     _publish_csv(regimes_path, report["regimes"])
     report.update(

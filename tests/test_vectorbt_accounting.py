@@ -608,12 +608,9 @@ def test_long_scripted_adversarial_reconciliation(stress: bool, delay: int) -> N
     )
 
 
-
 @pytest.mark.parametrize("last_close", [1e-300, 1e308])
 def test_fails_before_dividing_by_unusable_equity(last_close: float) -> None:
     opens = np.full((2, 1), 100.0)
     closes = np.array([[100.0], [last_close]])
     with pytest.raises(ValueError, match="Patrimônio"):
         execute_targets(opens, closes, np.array([[1.0], [0.0]]), initial_cash=INITIAL)
-
-

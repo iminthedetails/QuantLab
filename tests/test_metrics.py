@@ -1,4 +1,4 @@
-from math import e, erf, sqrt
+from math import e, erf, log, sqrt
 from statistics import mean, stdev
 
 import numpy as np
@@ -14,11 +14,15 @@ from quantlab.inference import (
 )
 from quantlab.metrics import (
     Episode,
+    NormalizedShiftResult,
+    TriggerAsymmetryResult,
     compare,
     daily_returns,
+    normalized_shift_bps,
     operations,
     performance,
     profit_concentration,
+    trigger_day_asymmetry,
     volatility_match,
 )
 
@@ -227,3 +231,114 @@ def test_bootstrap_interpolates_both_tails_without_ties() -> None:
     assert result.upper == pytest.approx(
         (39 * samples[1949] + samples[1950]) / 40, abs=1e-12
     )
+
+
+def test_normalized_shift_binary_paper_benchmark_and_honest_latency() -> None:
+    # 233 barras alternando {0, 1} produzem exatamente 232 flips (turnover = 232.0).
+    binary_weights = np.array([float(i % 2) for i in range(233)], dtype=np.float64)
+
+    contaminated = normalized_shift_bps(6094.94, 14.41, binary_weights)
+    assert isinstance(contaminated, NormalizedShiftResult)
+    assert contaminated.total_turnover == pytest.approx(232.0)
+    assert contaminated.rebalance_count == 232
+    expected_contaminated = (log(6094.94 / 14.41) / 232.0) * 10_000.0
+    assert contaminated.shift_bps_per_turnover == pytest.approx(
+        expected_contaminated, rel=1e-12
+    )
+    assert contaminated.shift_bps_per_turnover == pytest.approx(260.7, abs=0.1)
+    assert contaminated.signed_shift_bps_per_turnover == pytest.approx(
+        expected_contaminated, rel=1e-12
+    )
+    assert contaminated.flag_audit is True
+
+    with pytest.raises(AttributeError):
+        contaminated.flag_audit = False  # type: ignore[misc]
+
+    honest = normalized_shift_bps(14.41, 10.24, binary_weights)
+    expected_honest = (log(14.41 / 10.24) / 232.0) * 10_000.0
+    assert honest.shift_bps_per_turnover == pytest.approx(expected_honest, rel=1e-12)
+    assert honest.shift_bps_per_turnover == pytest.approx(14.7, abs=0.1)
+    assert honest.flag_audit is False
+
+    inverted = normalized_shift_bps(10.24, 14.41, binary_weights)
+    assert inverted.signed_shift_bps_per_turnover == pytest.approx(
+        -expected_honest, rel=1e-12
+    )
+    assert inverted.shift_bps_per_turnover == pytest.approx(expected_honest, rel=1e-12)
+
+
+def test_normalized_shift_continuous_h2_zero_turnover_and_invalid_wealth() -> None:
+    # Pesos fracionários (H2) com banda de 5 pp e ruído sub-1e-12 ignorado na contagem.
+    h2_weights = [0.0, 0.25, 0.25 + 1e-15, 0.60, 0.40, 0.0]
+    expected_turnover = 0.25 + 0.35 + 0.20 + 0.40  # 1.20
+    result = normalized_shift_bps(120.0, 100.0, h2_weights, threshold_bps=100.0)
+    assert result.total_turnover == pytest.approx(expected_turnover, abs=1e-12)
+    assert result.rebalance_count == 4
+    expected_bps = (log(120.0 / 100.0) / expected_turnover) * 10_000.0
+    assert result.shift_bps_per_turnover == pytest.approx(expected_bps, rel=1e-12)
+    assert result.flag_audit is True
+
+    for idle in (np.ones(12, dtype=np.float64), [0.5], []):
+        zero_turn = normalized_shift_bps(500.0, 100.0, idle)
+        assert zero_turn.shift_bps_per_turnover == 0.0
+        assert zero_turn.signed_shift_bps_per_turnover == 0.0
+        assert zero_turn.rebalance_count == 0
+        assert zero_turn.flag_audit is False
+
+    for bad_unshifted, bad_shifted in (
+        (0.0, 10.0),
+        (-1.0, 10.0),
+        (10.0, 0.0),
+        (10.0, -5.0),
+        (float("nan"), 10.0),
+        (10.0, float("inf")),
+    ):
+        with pytest.raises(ValueError, match="wealth"):
+            normalized_shift_bps(bad_unshifted, bad_shifted, [0.0, 1.0])
+
+
+def test_trigger_day_asymmetry_entries_exits_and_edge_cases() -> None:
+    # u=0: warmup/base; u=1: entrada (+300 bps); u=2: manutenção (+50 bps);
+    # u=3: reforço fracionário (+200 bps); u=4: redução parcial (-150 bps);
+    # u=5: saída integral (-250 bps).
+    weights = np.array([0.0, 0.5, 0.5, 0.8, 0.3, 0.0], dtype=np.float64)
+    opens = np.full(6, 100.0, dtype=np.float64)
+    intrabar = np.array([0.10, 0.03, 0.005, 0.02, -0.015, -0.025], dtype=np.float64)
+    closes = opens * (1.0 + intrabar)
+
+    result = trigger_day_asymmetry(weights, opens, closes)
+    assert isinstance(result, TriggerAsymmetryResult)
+    assert result.entry_count == 2
+    assert result.exit_count == 2
+    assert result.entry_mean_bps == pytest.approx(250.0)
+    assert result.exit_mean_bps == pytest.approx(-200.0)
+    # Média incondicional em u=1..5: (300 + 50 + 200 - 150 - 250) / 5 = 30 bps.
+    assert result.unconditional_mean_bps == pytest.approx(30.0)
+    assert result.entry_to_unconditional_ratio == pytest.approx(250.0 / 30.0)
+
+    # Com warmup_bars=3, avalia apenas u=3, 4, 5: (+200, -150, -250) -> média -200/3 bps.
+    warmed = trigger_day_asymmetry(weights, opens, closes, warmup_bars=3)
+    assert warmed.entry_count == 1
+    assert warmed.exit_count == 2
+    assert warmed.entry_mean_bps == pytest.approx(200.0)
+    assert warmed.unconditional_mean_bps == pytest.approx(-200.0 / 3.0)
+    assert warmed.entry_to_unconditional_ratio == pytest.approx(-3.0)
+
+    # Média incondicional nula -> razão None sem divisão por zero.
+    flat_closes = opens * (1.0 + np.array([0.0, 0.02, 0.0, -0.02, 0.0, 0.0]))
+    zero_mean = trigger_day_asymmetry(
+        [0.0, 1.0, 1.0, 0.0, 0.0, 0.0], opens, flat_closes
+    )
+    assert zero_mean.unconditional_mean_bps == pytest.approx(0.0)
+    assert zero_mean.entry_to_unconditional_ratio is None
+
+    # Sem entradas -> entry_count == 0 e razão None.
+    no_entries = trigger_day_asymmetry(np.ones(6), opens, closes)
+    assert no_entries.entry_count == 0 and no_entries.exit_count == 0
+    assert no_entries.entry_mean_bps == 0.0 and no_entries.exit_mean_bps == 0.0
+    assert no_entries.entry_to_unconditional_ratio is None
+
+    with pytest.raises(ValueError, match="open_prices"):
+        trigger_day_asymmetry(weights, np.zeros(6), closes)
+    with pytest.raises(ValueError, match="comprimento"):
+        trigger_day_asymmetry(weights[:-1], opens, closes)

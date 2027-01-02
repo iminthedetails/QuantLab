@@ -18,9 +18,10 @@ from quantlab.experiment import (
     label,
     regime_labels,
     regime_metrics,
+    timeline_diagnostics,
 )
 from quantlab.hypotheses import Configuration
-from quantlab.inference import paired_percentile_intervals
+from quantlab.inference import SEED, paired_percentile_intervals
 from quantlab.ingest import SYMBOLS
 from quantlab.metrics import daily_volatility, volatility_match
 from quantlab.synthetic import WARMUP_DAYS
@@ -196,10 +197,20 @@ def assess(block: Block, plan: Row, audit: Audit) -> Row:
                 "return": other["total_return"] - basket["base"][name]["total_return"],
             }
         decisions[name] = outcome
+    hr_timeline = {
+        name: timeline_diagnostics(
+            block,
+            results["base"][name],
+            results["delay"][name],
+            seed=SEED,
+        )
+        for name in SELECTED
+    }
     return {
         "mechanical_status": "LOTE ÍNTEGRO",
         "records": records,
         "regimes": regimes,
         "vol_matched_ex_post": diagnostics,
         "decisions": decisions,
+        "timeline_diagnostics": hr_timeline,
     }

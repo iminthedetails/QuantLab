@@ -114,8 +114,41 @@ Holdout execution enforces exclusive persistent lockfiles (`collection.lock`, `o
 
 ---
 
+## Timeline & Accounting Gates
+
+Statistical selection controls (DSR, Purged CV, holdout custody) and execution timeline integrity operate on **orthogonal axes** (Chan & Lopes, 2026). Selection deflators penalize multiple testing under genuine causal sampling, whereas a same-bar execution error contaminates every sample block alike—including holdouts—and therefore has no statistical deflator. QuantLab enforces timeline integrity explicitly through two structural contracts:
+
+- **C1 (Execution Causality):** $t_F \ge t_W$ — an order cannot fill before the confirmed close timestamp $t_W$ that generated its target weight.
+- **C2 (Return-Credit Causality):** $t_0 \ge t_W$ — a new weight cannot begin accruing return before the decision timestamp $t_W$.
+
+### Diagnostic Gates & Invariants
+
+1. **Turnover-Normalized Shift Sensitivity (`src/quantlab/metrics.py` — `normalized_shift_bps`):**
+   Compares terminal wealth across adjacent execution timelines (e.g., `t+1` vs. `t+2`) normalized by total absolute weight turnover $\sum_t |w_t - w_{t-1}|$:
+   $$\sigma_{\text{signed}} = \frac{\ln(W_{\text{unshifted}} / W_{\text{shifted}})}{\sum_t |w_t - w_{t-1}|} \times 10{,}000 \text{ bps}, \qquad \sigma = |\sigma_{\text{signed}}|$$
+   For binary `{0, 1}` strategies (H1), $\sum_t |w_t - w_{t-1}|$ equals the exact flip count $N_{\text{flips}}$; for continuous strategies with rebalancing bands (H2), it generalizes naturally to total fractional turnover. An audit flag triggers when $\sigma > 100 \text{ bps/turnover}$ (zero turnover returns `0.0` with `flag_audit=False`). Complemented by `trigger_day_asymmetry`, which measures mean intrabar returns ($\iota_u = \text{close}_u / \text{open}_u - 1$) on entry vs. exit rebalance bars.
+
+2. **Contemporaneous-Correlation Gate (`src/quantlab/inference.py` — `same_bar_correlation_gate`):**
+   Evaluates allocator-side executed weights $w_u$ against intrabar returns $\iota_u = \text{close}_u / \text{open}_u - 1$ over post-warmup bars ($u \ge 1$):
+   $$\kappa_0 = \text{corr}(w_u, \iota_u), \qquad \kappa_1 = \text{corr}(w_{u-1}, \iota_u), \qquad \Lambda = \frac{|\kappa_0|}{|\kappa_1|}$$
+   Using $|\kappa_0|$ makes the gate invariant to strategy sign (catching both momentum $\kappa_0 > 0$ and mean-reversion $\kappa_0 < 0$ same-bar contamination). Confidence intervals (95%, linear percentiles 2.5 and 97.5) for $\kappa_1$ and $\Lambda$ are estimated via moving-block bootstrap (`PCG64`, fixed seed `20261213`) over aligned triples $(w_u, w_{u-1}, \iota_u)$.
+   - **Denominator guardrail:** If the 95% CI of $\kappa_1$ crosses zero ($\text{CI}_{\text{low}}(\kappa_1) \le 0 \le \text{CI}_{\text{high}}(\kappa_1)$) or $|\kappa_1| < 10^{-12}$, $\Lambda$ is explicitly marked non-informative (`lambda_informative=False`, `lambda_ratio=None`, `flag_audit=False`) to prevent unstable ratio explosions. Otherwise, `flag_audit = (lambda_ci_low > lambda_threshold)` (default `2.0`).
+
+3. **Flip-Neighborhood Support Identity ($N^*$) & Adversarial Canaries (`tests/test_timeline_invariants.py`):**
+   For any causal position series $w_u$, let $d_u = \ln(1 + g_u^F) - \ln(1 + g_u^A)$ be the per-bar log-return difference between a same-bar ledger ($F$) and a causal next-open ledger ($A$). Algebraically, $d_u = 0$ identically outside the flip neighborhood:
+   $$N^* = \{u : w_u \ne w_{u-1}\} \cup \{u : w_{u-1} \ne w_{u-2}\}$$
+   so 100% of the same-bar wealth distortion is supported on $N^*$. All contaminated ledger helpers are strictly isolated inside [`tests/test_timeline_invariants.py`](../tests/test_timeline_invariants.py), which proves both that momentum and reversal same-bar canaries trigger the gates and that production [`src/quantlab/execution.py`](../src/quantlab/execution.py) passes cleanly.
+
+4. **Schema & Artifact Parity Enforcement:**
+   - [`src/quantlab/paper.py`](../src/quantlab/paper.py) enforces `CHECK (fill_ts >= decision_ts AND credit_start_ts >= decision_ts)` directly in SQLite on the `fills` table (with non-destructive migration for legacy databases) and attaches `timeline_audit` to `quantlab-paper report`.
+   - [`src/quantlab/is_val.py`](../src/quantlab/is_val.py) and [`src/quantlab/hr_evaluation.py`](../src/quantlab/hr_evaluation.py) record `timeline_diagnostics` (`normalized_shift_t1_vs_t2` and `same_bar_correlation`) in their JSON evaluation reports without modifying `trials.csv` or frozen selection rules.
+   - [`src/quantlab/demo.py`](../src/quantlab/demo.py) runs `verify_figure_parity` (tolerance `1e-9`) against the persisted JSON summary before writing any PNG chart.
+
+---
+
 ## References
 - Bailey, D. H., & López de Prado, M. (2014). *The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting and Non-Normality*.
+- Chan, R., & Lopes, E. (2026). *Look-Ahead Bias Has No Deflator: Quantifying the Same-Bar Execution Error in Systematic Backtests*. SSRN Working Paper 7654039.
 - Ledoit, O., & Wolf, M. (2008). *Robust Performance Hypothesis Testing with the Sharpe Ratio*.
 - Moskowitz, T. J., Ooi, Y. H., & Pedersen, L. H. (2012). *Time Series Momentum*. Journal of Financial Economics.
 - Moreira, A., & Muir, T. (2017). *Volatility-Managed Portfolios*. Journal of Finance.
