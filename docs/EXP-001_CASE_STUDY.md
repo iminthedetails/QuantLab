@@ -81,6 +81,48 @@ Across the frozen H1 lookback grid ($L \in \{30, 50, 75, 110, 160\}$), doubling 
 
 ---
 
+## Real Market Results (IS & VAL — Binance Vision Spot 1D)
+
+All metrics in this section are extracted directly from the committed experimental ledger ([`trials.csv`](../trials.csv), 513 data rows, **378 `RESULT` records** across **126 scheduled trials**, final status `CONCLUÍDA` with `failures: 0`).
+
+- **Sample Scope (UTC Inclusive):**
+  - **IS (In-Sample):** `2018-01-25` to `2022-12-31` (`1,802` days)
+  - **VAL (Validation):** `2023-01-01` to `2024-12-31` (`731` days)
+- **Execution Convention:** `BTCUSDT`/`ETHUSDT` spot 1D, `$10,000` initial virtual capital (`$5,000` per independent sleeve for H1/H2), base cost `15 bps/side` (`10 bps` fee + `5 bps` adverse slippage), `t+1` open execution.
+- **VAL Selection (Fixed Rule):** **`H1_50`** (Family H1) and **`H2_50_0.2`** (Family H2).
+
+### Basket Performance Comparison (Base: 15 bps/side, `t+1` Open)
+
+| Block | Strategy | CAGR | Ann. Sharpe | Max DD | Final Equity | Annual Turnover |
+|---|---|---:|---:|---:|---:|---:|
+| **IS** | `H2_50_0.2` | 14.46% | **0.97** | **20.58%** | $19,477.63 | 7.36x |
+| **IS** | `H1_50` | **27.20%** | 0.73 | 66.23% | **$32,796.34** | 20.68x |
+| **IS** | `hold` | 5.31% | 0.47 | 83.75% | $12,908.37 | 0.20x |
+| **IS** | `quarterly` | 10.08% | 0.54 | 85.06% | $16,066.08 | 0.68x |
+| **IS** | `passive_0.5` | 17.64% | 0.60 | 54.69% | $22,305.09 | 0.52x |
+| **IS** | `cash` | 0.00% | N/A | 0.00% | $10,000.00 | 0.00x |
+| **VAL** | `H2_50_0.2` | 31.07% | **1.72** | **17.24%** | $17,192.03 | 10.39x |
+| **VAL** | `H1_50` | 62.75% | 1.43 | 37.50% | $26,522.68 | 19.31x |
+| **VAL** | `hold` | **105.16%** | 1.71 | 34.03% | **$42,173.89** | 0.50x |
+| **VAL** | `quarterly` | 100.74% | 1.65 | 35.29% | $40,373.92 | 0.67x |
+| **VAL** | `passive_0.5` | 48.64% | 1.64 | 19.31% | $22,119.13 | 0.49x |
+| **VAL** | `cash` | 0.00% | N/A | 0.00% | $10,000.00 | 0.00x |
+
+### Execution Latency Sensitivity (`t+1` vs. `t+2` Open at 15 bps/side)
+
+Comparing `t+1` (`base`) against `t+2` (`delay`) execution on the selected candidates confirms honest latency decay well below the `100 bps/turnover` same-bar audit threshold ($\sigma \approx \left|\ln(W_{t+1} / W_{t+2}) / \text{TotalTurnover}\right| \times 10{,}000$):
+
+| Block | Strategy | `t+1` Final Equity | `t+1` Sharpe | `t+1` Max DD | `t+2` Final Equity | `t+2` Sharpe | `t+2` Max DD | Approx. $\sigma$ (bps/turnover) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **IS** | `H1_50` | $32,796.34 | 0.73 | 66.23% | $26,806.50 | 0.64 | 64.74% | **19.7** |
+| **IS** | `H2_50_0.2` | $19,477.63 | 0.97 | 20.58% | $17,375.72 | 0.82 | 23.82% | **31.4** |
+| **VAL** | `H1_50` | $26,522.68 | 1.43 | 37.50% | $22,793.56 | 1.24 | 43.83% | **39.2** |
+| **VAL** | `H2_50_0.2` | $17,192.03 | 1.72 | 17.24% | $16,098.05 | 1.52 | 20.54% | **31.6** |
+
+> **Audit Note:** The full IS/VAL ledger in [`trials.csv`](../trials.csv) was populated by re-running `quantlab-is-val` on commit `2f1738d` with `--skip-freeze-check` (`freeze_check_skipped=True` recorded in ledger metadata) to publish derived summary metrics while keeping raw/normalized market data under `/data/` excluded from Git in compliance with Binance Vision's `CC BY-NC-SA 4.0` dataset terms.
+
+---
+
 ## 4. Frozen Historical Selection & Holdout Plan (`HR_PLAN.json`)
 
 The offline IS/VAL execution (`commit aa8e794`) froze the following inputs before opening the retrospective holdout:
@@ -98,9 +140,9 @@ The offline IS/VAL execution (`commit aa8e794`) froze the following inputs befor
 | Neighbors (H2) | `H2_30_0.2`, `H2_75_0.2` | `Passive 25%` | `Passive 25%` | `Passive 25%` |
 | Vol Sensitivity | `H2_50_0.4` | `Passive 50%` | `Passive 50%` | `Passive 50%` |
 
-### Historical IS / VAL / HR Summary Table
+### Segregated Holdout (`HR`) Custody Note
 
-> Local historical outputs (`data/is-val.csv` and segregated `QuantLab-EXP-001-HR/metrics.csv`) are intentionally kept out of Git by the data custody workflow. To reproduce them locally on a machine with Binance Vision access, run `quantlab-ingest`, `quantlab-is-val`, and `quantlab-hr` as documented in the [README](../README.md).
+> Local raw data (`/data/`) and segregated holdout outputs (`QuantLab-EXP-001-HR/metrics.csv`) remain excluded from Git by the data custody workflow. To reproduce them locally on a machine with Binance Vision access, run `quantlab-ingest`, `quantlab-is-val`, and `quantlab-hr` as documented in the [README](../README.md).
 
 ---
 

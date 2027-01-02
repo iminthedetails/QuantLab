@@ -156,7 +156,7 @@ QuantLab/
 │   └── test_vectorbt_accounting.py # Independent bar-by-bar Decimal reconciliation against VectorBT
 ├── HR_PLAN.json                    # Machine-readable frozen holdout plan & VAL selections
 ├── binance-vision-manifest.json    # SHA-256 manifest of the 178 ingested Binance Vision archives
-├── trials.csv                      # Append-only experimental audit ledger
+├── trials.csv                      # Append-only experimental ledger (126 trials / 378 RESULT records, failures: 0)
 ├── requirements-dev.txt            # Historical frozen Windows x64 / Python 3.13.17 lockfile for EXP-001
 ├── pyproject.toml                  # PEP 517 build, cross-platform dependencies, ruff & mypy --strict
 └── Makefile                        # Convenience targets (install, lint, typecheck, test, check, demo)
@@ -167,7 +167,7 @@ QuantLab/
 ## Documentation & Historical Audit Trail
 
 - **[Research Methodology (English)](docs/METHODOLOGY.md):** Full technical specification of hypotheses, accounting invariants, DSR, circular block bootstrap, causal regimes, and holdout custody.
-- **[EXP-001 Case Study (English)](docs/EXP-001_CASE_STUDY.md):** Data lineage, verified synthetic validation results, frozen VAL selection, prospective paper trading, and explicit simulator limitations.
+- **[EXP-001 Case Study (English)](docs/EXP-001_CASE_STUDY.md):** Data lineage, verified synthetic validation results, empirical IS & VAL results (`378 RESULT` records / `126` trials, `failures: 0`), frozen VAL selection, prospective paper trading, and explicit simulator limitations.
 - **Original Portuguese Freeze Records:** Preserved in [`QUANT_F00_v1.0/`](QUANT_F00_v1.0/), [`DATA_MANIFEST.md`](DATA_MANIFEST.md), [`PRE_REGISTRATION.md`](PRE_REGISTRATION.md), [`HR_CUSTODY.md`](HR_CUSTODY.md), [`ADENDO_F03.2B.md`](ADENDO_F03.2B.md), and [`ADENDO_OPERACIONAL_F03.6B.md`](ADENDO_OPERACIONAL_F03.6B.md) to keep the experiment's pre-registration audit trail intact.
 
 ---
