@@ -287,3 +287,77 @@ def test_skip_freeze_check_flag_behavior(
     registered = [e for e in events if e["status"] == "REGISTERED"]
     assert len(registered) == 1
     assert json.loads(registered[0]["parameters_json"])["freeze_check_skipped"] is True
+
+
+def test_inference_report_export_and_case_study_update(tmp_path: Path) -> None:
+    rng = np.random.default_rng(42)
+    blocks = {
+        k: exp.Block(
+            date(year, 1, 1),
+            *synthetic_prices(rng.normal(0.001, 0.025, (WARMUP_DAYS + 45, 2))),
+        )
+        for k, year in (("IS", 2000), ("VAL", 2001))
+    }
+    ledger_path = tmp_path / "trials.csv"
+    output_path = tmp_path / "is-val.json"
+    inference_path = tmp_path / "is_val_inference_summary.json"
+    info = {
+        "commit": "fixture-commit",
+        "version": "fixture",
+        "freeze_check_skipped": True,
+    }
+
+    with cli.writer(ledger_path) as stream:
+        ledger = cli.Ledger(stream, info)
+        uid = ledger.log("TEST")
+        code = cli.run(
+            blocks,
+            output_path,
+            ledger,
+            uid,
+            1,
+            False,
+            inference_report=inference_path,
+        )
+    assert code == 0
+    assert inference_path.is_file()
+
+    summary = json.loads(inference_path.read_text(encoding="utf-8"))
+    assert summary["experiment"] == "EXP-001"
+    assert summary["mode"] == "base"
+    assert summary["costs_bps_per_side"] == 15
+    assert summary["delay"] == 1
+    assert summary["bootstrap_block_days"] == 20
+    assert summary["bootstrap_seed"] == 20261213
+    assert summary["grid_size"] == 15
+    assert summary["freeze_check_skipped"] is True
+    assert set(summary["blocks"]) == {"IS", "VAL"}
+
+    for block_name in ("IS", "VAL"):
+        block_data = summary["blocks"][block_name]
+        assert set(block_data) == set(cli.INFERENCE_STRATEGIES)
+        for strat in cli.INFERENCE_STRATEGIES:
+            row = block_data[strat]
+            assert "returns" not in row and "prices" not in row
+            assert set(row["paired_sharpe_diff_ci95_b20"]) == {"hold", "passive_0.5"}
+            if strat in ("H1_50", "H2_50_0.2"):
+                assert row["dsr"] is not None
+                assert row["dsr"]["n_raw"] == 15
+                assert row["dsr"]["n_eff"] is not None
+                assert row["paired_sharpe_diff_ci95_b20"]["hold"] is not None
+            else:
+                assert row["dsr"] is None
+
+    # Testa atualização determinística da tabela Markdown a partir do JSON.
+    case_study_copy = tmp_path / "EXP-001_CASE_STUDY.md"
+    case_study_copy.write_text(
+        f"# Title\n\n{cli.TABLE_START_MARKER}\nold\n{cli.TABLE_END_MARKER}\n\nFooter\n",
+        encoding="utf-8",
+    )
+    rendered = cli.update_case_study_table(inference_path, case_study_copy)
+    updated_text = case_study_copy.read_text(encoding="utf-8")
+    assert "ΔSharpe vs. Hold (95% CI, b=20)" in rendered
+    assert "DSR (N_eff)" in rendered
+    assert "N_eff=" in updated_text
+    assert "`H2_50_0.2`" in updated_text and "`H1_50`" in updated_text
+    assert "Footer" in updated_text

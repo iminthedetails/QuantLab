@@ -22,6 +22,7 @@ import numpy as np
 import vectorbt as vbt
 from vectorbt.portfolio.enums import RejectedOrderError
 
+from quantlab.execution import Matrix
 from quantlab.experiment import (
     Block,
     Row,
@@ -34,7 +35,13 @@ from quantlab.experiment import (
     timeline_diagnostics,
 )
 from quantlab.hypotheses import GRID
-from quantlab.inference import SEED
+from quantlab.inference import (
+    SEED,
+    deflated_sharpe,
+    effective_trials,
+    paired_percentile_intervals,
+    selection_diagnostics,
+)
 from quantlab.ingest import (
     DAY,
     FIELDS,
@@ -44,11 +51,18 @@ from quantlab.ingest import (
     first_eligible_is,
     sha256,
 )
+from quantlab.metrics import daily_sharpe
 from quantlab.synthetic import WARMUP_DAYS
 from quantlab.synthetic_checkpoints import encoded, prepare_directory, write_json
 from quantlab.validate_synthetic import CAPITAL, _progress
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_INFERENCE_REPORT = ROOT / "docs" / "reports" / "is_val_inference_summary.json"
+DEFAULT_CASE_STUDY = ROOT / "docs" / "EXP-001_CASE_STUDY.md"
+INFERENCE_STRATEGIES = ("H2_50_0.2", "H1_50", "hold", "quarterly", "passive_0.5")
+INFERENCE_BENCHMARKS = ("hold", "passive_0.5")
+TABLE_START_MARKER = "<!-- REAL_MARKET_TABLE_START -->"
+TABLE_END_MARKER = "<!-- REAL_MARKET_TABLE_END -->"
 IMPLEMENTATION = "b571180ae146c4393e7a902afc74f4432d05ed7f"
 REGISTRATION = "322c92dd6874010d30c0bcc9574f103a84e241fd"
 MANIFEST = "d15c74e067f346437cce1defc4772b8a3f4d16dedab96324cc4c6225ae04556c"
@@ -338,6 +352,163 @@ def _attempt(trial: Trial, block: Block) -> Row:
         return {"error": f"{type(error).__name__}: {error}"}
 
 
+def _block_dsr(matrix: Matrix, selected_idx: int) -> Row:
+    count = matrix.shape[1]
+    n_eff = effective_trials(matrix)
+    ratios = [daily_sharpe(col) for col in matrix.T]
+    if None in ratios:
+        return {
+            "n_raw": count,
+            "n_eff": n_eff,
+            "dsr_raw": None,
+            "dsr_n15": None,
+            "dsr_effective": None,
+        }
+    spread = (
+        0.0 if count == 1 else float(np.std(np.asarray(ratios, dtype=float), ddof=1))
+    )
+    chosen = matrix[:, selected_idx]
+    return {
+        "n_raw": count,
+        "n_eff": n_eff,
+        "dsr_raw": deflated_sharpe(chosen, trials=count, sharpe_std=spread),
+        "dsr_n15": deflated_sharpe(chosen, trials=15, sharpe_std=spread),
+        "dsr_effective": (
+            None
+            if n_eff is None
+            else deflated_sharpe(chosen, trials=n_eff, sharpe_std=spread)
+        ),
+    }
+
+
+def build_inference_summary(results: dict[Trial, Row], identity_info: Row) -> Row:
+    """Extrai DSR (com N_eff) e bootstrap circular pareado (b=20, seed=20261213) de IS e VAL."""
+    by_key = {(t.block, t.mode, t.name): part for t, part in results.items()}
+    grid_names = [label(cfg) for cfg in GRID]
+    is_matrix = np.column_stack(
+        [by_key["IS", "base", name]["basket"]["returns"] for name in grid_names]
+    )
+    val_matrix = np.column_stack(
+        [by_key["VAL", "base", name]["basket"]["returns"] for name in grid_names]
+    )
+
+    blocks_out: dict[str, dict[str, Row]] = {}
+    for block_name in ("IS", "VAL"):
+        block_rows: dict[str, Row] = {}
+        bench_returns = {
+            bench: np.asarray(
+                by_key[block_name, "base", bench]["basket"]["returns"], dtype=float
+            )
+            for bench in INFERENCE_BENCHMARKS
+        }
+        for name in INFERENCE_STRATEGIES:
+            part = by_key[block_name, "base", name]["basket"]
+            metrics = part["metrics"]
+            ret = np.asarray(part["returns"], dtype=float)
+
+            paired_ci: dict[str, Row | None] = {}
+            for bench in INFERENCE_BENCHMARKS:
+                if name == bench:
+                    paired_ci[bench] = None
+                    continue
+                interval = paired_percentile_intervals(ret, bench_returns[bench])[20]
+                paired_ci[bench] = interval._asdict()
+
+            dsr_info: Row | None = None
+            if name in grid_names:
+                idx = grid_names.index(name)
+                if block_name == "IS":
+                    dsr_info = _block_dsr(is_matrix, idx)
+                else:
+                    diag = selection_diagnostics(is_matrix, val_matrix, idx)
+                    dsr_info = {
+                        **diag["VAL"]._asdict(),
+                        "IS+VAL": diag["IS+VAL"]._asdict(),
+                    }
+
+            block_rows[name] = {
+                "days": metrics["days"],
+                "cagr": metrics["cagr"],
+                "sharpe": metrics["sharpe"],
+                "max_drawdown": metrics["max_drawdown"],
+                "final_equity": metrics["final_equity"],
+                "annual_turnover": metrics["annual_turnover"],
+                "paired_sharpe_diff_ci95_b20": paired_ci,
+                "dsr": dsr_info,
+            }
+        blocks_out[block_name] = block_rows
+
+    return {
+        "experiment": "EXP-001",
+        "mode": "base",
+        "costs_bps_per_side": 15,
+        "delay": 1,
+        "scope": "basket",
+        "bootstrap_block_days": 20,
+        "bootstrap_seed": SEED,
+        "grid_size": len(grid_names),
+        "commit": identity_info.get("commit"),
+        "freeze_check_skipped": bool(identity_info.get("freeze_check_skipped", False)),
+        "blocks": blocks_out,
+    }
+
+
+def _format_ci_cell(ci: Row | None) -> str:
+    if ci is None or ci.get("lower") is None or ci.get("upper") is None:
+        return "—"
+    return f"[{float(ci['lower']):+.2f}, {float(ci['upper']):+.2f}]"
+
+
+def _format_dsr_cell(dsr: Row | None) -> str:
+    if dsr is None or dsr.get("dsr_effective") is None:
+        return "N/A"
+    n_eff = dsr.get("n_eff")
+    n_eff_str = "N/A" if n_eff is None else f"{float(n_eff):.1f}"
+    return f"{float(dsr['dsr_effective']):.3f} (N_eff={n_eff_str})"
+
+
+def update_case_study_table(
+    summary_path: Path = DEFAULT_INFERENCE_REPORT,
+    case_study_path: Path = DEFAULT_CASE_STUDY,
+) -> str:
+    """Atualiza deterministicamente a tabela IS/VAL em EXP-001_CASE_STUDY.md a partir do JSON."""
+    summary: Row = json.loads(summary_path.read_text(encoding="utf-8"))
+    lines = [
+        "| Block | Strategy | CAGR | Ann. Sharpe | ΔSharpe vs. Hold (95% CI, b=20) | DSR (N_eff) | Max DD | Final Equity | Annual Turnover |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for block_name in ("IS", "VAL"):
+        block_rows: dict[str, Row] = summary["blocks"][block_name]
+        for strat in INFERENCE_STRATEGIES:
+            row = block_rows[strat]
+            cagr = "N/A" if row["cagr"] is None else f"{float(row['cagr']) * 100:.2f}%"
+            sharpe = "N/A" if row["sharpe"] is None else f"{float(row['sharpe']):.2f}"
+            ci_cell = _format_ci_cell(row["paired_sharpe_diff_ci95_b20"]["hold"])
+            dsr_cell = _format_dsr_cell(row["dsr"])
+            mdd = f"{float(row['max_drawdown']) * 100:.2f}%"
+            eq = f"${float(row['final_equity']):,.2f}"
+            turn = f"{float(row['annual_turnover']):.2f}x"
+            lines.append(
+                f"| **{block_name}** | `{strat}` | {cagr} | {sharpe} | "
+                f"{ci_cell} | {dsr_cell} | {mdd} | {eq} | {turn} |"
+            )
+        lines.append(
+            f"| **{block_name}** | `cash` | 0.00% | N/A | — | N/A | 0.00% | $10,000.00 | 0.00x |"
+        )
+
+    table_block = "\n".join([TABLE_START_MARKER, *lines, TABLE_END_MARKER])
+    content = case_study_path.read_text(encoding="utf-8")
+    if TABLE_START_MARKER not in content or TABLE_END_MARKER not in content:
+        raise ValueError(
+            f"Marcadores {TABLE_START_MARKER} / {TABLE_END_MARKER} ausentes em {case_study_path}"
+        )
+    before, rest = content.split(TABLE_START_MARKER, 1)
+    _, after = rest.split(TABLE_END_MARKER, 1)
+    updated = before + table_block + after
+    case_study_path.write_text(updated, encoding="utf-8")
+    return table_block
+
+
 def run(
     blocks: dict[str, Block],
     output: Path,
@@ -345,6 +516,8 @@ def run(
     parent: str,
     workers: int,
     resume: bool,
+    *,
+    inference_report: Path | None = None,
 ) -> int:
     started = perf_counter()
     tasks = plan()
@@ -442,6 +615,10 @@ def run(
                 for cfg in GRID
             }
         report["timeline_diagnostics"] = diagnostics
+        if inference_report is not None:
+            inference_summary = build_inference_summary(results, ledger.info)
+            inference_report.parent.mkdir(parents=True, exist_ok=True)
+            write_json(inference_report, inference_summary)
     regimes_path = output.with_name(output.stem + "-regimes.csv")
     _publish_csv(regimes_path, report["regimes"])
     report.update(
@@ -481,6 +658,14 @@ def main() -> int:
         action="store_true",
         help="Confirmar revisão manual e custódia documentada antes de executar IS/VAL",
     )
+    mode.add_argument(
+        "--update-case-study",
+        action="store_true",
+        help=(
+            "Atualiza a tabela IS/VAL em docs/EXP-001_CASE_STUDY.md a partir do "
+            "JSON de inferência exportado."
+        ),
+    )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
@@ -491,7 +676,21 @@ def main() -> int:
             "(registra freeze_check_skipped=True nos metadados)."
         ),
     )
+    parser.add_argument(
+        "--export-inference-report",
+        type=Path,
+        default=None,
+        help=(
+            "Caminho do JSON derivado de inferência IS/VAL "
+            "(padrão em --confirm-release: docs/reports/is_val_inference_summary.json)."
+        ),
+    )
     args = parser.parse_args()
+    if args.update_case_study:
+        summary_path = args.export_inference_report or DEFAULT_INFERENCE_REPORT
+        update_case_study_table(summary_path, DEFAULT_CASE_STUDY)
+        print(f"Updated {DEFAULT_CASE_STUDY} from {summary_path}")
+        return 0
     if args.workers < 1 or (args.register and args.resume):
         parser.error("Opções incompatíveis")
     info = identity()
@@ -528,6 +727,7 @@ def main() -> int:
                 raise ValueError("Executor não registrado ou incompatível")
             start = ledger.log("RELEASE_CONFIRMED", parent)
             blocks = load_blocks()
+            inference_path = args.export_inference_report or DEFAULT_INFERENCE_REPORT
             return run(
                 blocks,
                 ROOT / "data" / "EXP-001" / "is-val.json",
@@ -535,6 +735,7 @@ def main() -> int:
                 start,
                 args.workers,
                 args.resume,
+                inference_report=inference_path,
             )
         except BaseException as error:
             ledger.log("ABORTED", parent, error=repr(error))

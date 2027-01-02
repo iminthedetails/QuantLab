@@ -93,20 +93,28 @@ All metrics in this section are extracted directly from the committed experiment
 
 ### Basket Performance Comparison (Base: 15 bps/side, `t+1` Open)
 
-| Block | Strategy | CAGR | Ann. Sharpe | Max DD | Final Equity | Annual Turnover |
-|---|---|---:|---:|---:|---:|---:|
-| **IS** | `H2_50_0.2` | 14.46% | **0.97** | **20.58%** | $19,477.63 | 7.36x |
-| **IS** | `H1_50` | **27.20%** | 0.73 | 66.23% | **$32,796.34** | 20.68x |
-| **IS** | `hold` | 5.31% | 0.47 | 83.75% | $12,908.37 | 0.20x |
-| **IS** | `quarterly` | 10.08% | 0.54 | 85.06% | $16,066.08 | 0.68x |
-| **IS** | `passive_0.5` | 17.64% | 0.60 | 54.69% | $22,305.09 | 0.52x |
-| **IS** | `cash` | 0.00% | N/A | 0.00% | $10,000.00 | 0.00x |
-| **VAL** | `H2_50_0.2` | 31.07% | **1.72** | **17.24%** | $17,192.03 | 10.39x |
-| **VAL** | `H1_50` | 62.75% | 1.43 | 37.50% | $26,522.68 | 19.31x |
-| **VAL** | `hold` | **105.16%** | 1.71 | 34.03% | **$42,173.89** | 0.50x |
-| **VAL** | `quarterly` | 100.74% | 1.65 | 35.29% | $40,373.92 | 0.67x |
-| **VAL** | `passive_0.5` | 48.64% | 1.64 | 19.31% | $22,119.13 | 0.49x |
-| **VAL** | `cash` | 0.00% | N/A | 0.00% | $10,000.00 | 0.00x |
+<!-- REAL_MARKET_TABLE_START -->
+| Block | Strategy | CAGR | Ann. Sharpe | ΔSharpe vs. Hold (95% CI, b=20) | DSR (N_eff) | Max DD | Final Equity | Annual Turnover |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **IS** | `H2_50_0.2` | 14.46% | **0.97** | *run local export* | *run local export* | **20.58%** | $19,477.63 | 7.36x |
+| **IS** | `H1_50` | **27.20%** | 0.73 | *run local export* | *run local export* | 66.23% | **$32,796.34** | 20.68x |
+| **IS** | `hold` | 5.31% | 0.47 | — | N/A | 83.75% | $12,908.37 | 0.20x |
+| **IS** | `quarterly` | 10.08% | 0.54 | *run local export* | N/A | 85.06% | $16,066.08 | 0.68x |
+| **IS** | `passive_0.5` | 17.64% | 0.60 | *run local export* | N/A | 54.69% | $22,305.09 | 0.52x |
+| **IS** | `cash` | 0.00% | N/A | — | N/A | 0.00% | $10,000.00 | 0.00x |
+| **VAL** | `H2_50_0.2` | 31.07% | **1.72** | *run local export* | *run local export* | **17.24%** | $17,192.03 | 10.39x |
+| **VAL** | `H1_50` | 62.75% | 1.43 | *run local export* | *run local export* | 37.50% | $26,522.68 | 19.31x |
+| **VAL** | `hold` | **105.16%** | 1.71 | — | N/A | 34.03% | **$42,173.89** | 0.50x |
+| **VAL** | `quarterly` | 100.74% | 1.65 | *run local export* | N/A | 35.29% | $40,373.92 | 0.67x |
+| **VAL** | `passive_0.5` | 48.64% | 1.64 | *run local export* | N/A | 19.31% | $22,119.13 | 0.49x |
+| **VAL** | `cash` | 0.00% | N/A | — | N/A | 0.00% | $10,000.00 | 0.00x |
+<!-- REAL_MARKET_TABLE_END -->
+
+> **Statistical Uncertainty Note:** Point Sharpe differences in VAL (such as `1.72` vs. `1.71` / `1.64`, or `1.72 vs 1.62`-scale spreads on a 2-year sample) carry substantial sampling variance and must be interpreted strictly alongside the paired circular block bootstrap 95% CI (`b=20` days, `seed=20261213`) and the Deflated Sharpe Ratio (`DSR` with correlation-adjusted $N_{\text{eff}}$ across the 15-variant grid). On a machine with local Binance Vision data, regenerate [`docs/reports/is_val_inference_summary.json`](reports/is_val_inference_summary.json) and update this table deterministically (zero manual editing) via:
+> ```bash
+> quantlab-is-val --confirm-release --skip-freeze-check
+> quantlab-is-val --update-case-study
+> ```
 
 ### Execution Latency Sensitivity (`t+1` vs. `t+2` Open at 15 bps/side)
 
